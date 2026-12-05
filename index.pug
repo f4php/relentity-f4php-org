@@ -632,7 +632,7 @@ block main
           p Relentity has strings too: relation aliases in <code>with()</code>, which throw an exception right away when misspelled, and the SQL of conditions. Rows are arrays, so their keys are known to the SQL, not to PHP. Where that matters, describe the shape at the boundary, for example with a PHPStan array shape on a helper’s return type.
         article
           h3 How do I see the SQL it runs?
-          p Every statement shows it without running. <code>asSQL()</code> returns the SQL with the values written in, and <code>asQuery()->getPreparedStatement()</code> returns the SQL with placeholders, and the parameters. The recipes show the generated SQL next to the PHP, as in <a href="recipes/query-and-sql/">Turn a statement into a query, SQL and parameters</a>.
+          p Every statement shows it without running. <code>asSQL()</code> returns the SQL with the values written in, and <code>asQuery()->getPreparedStatement()</code> returns the SQL with placeholders, and the parameters. Since none of these touches the database, unit tests can assert the SQL a statement produces, with no integration tests or mock database required. The recipes show the generated SQL next to the PHP, as in <a href="recipes/query-and-sql/">Turn a statement into a query, SQL and parameters</a>.
         article
           h3 Does it suit complex domain models?
           p It suits applications where the database holds the model, and the code mostly reads, filters and changes rows: web applications, APIs, back offices and reports. When business rules live in an object graph that enforces its own invariants, such as aggregates in domain-driven design, an ORM or hand-written mappers fit better. Relentity can still serve the read side of such a system.
