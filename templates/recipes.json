@@ -22,21 +22,21 @@
   },
   {
     "slug": "one-relations",
-    "title": "Link one related row with One::of",
+    "title": "Link one related row with One::of()",
     "topic": "Relations",
     "description": "Add the row a row belongs to, name the columns or a link table, then write the join condition yourself.",
     "keywords": "One::of belongs to has one join condition column array via link table Source::column ConditionCollection any all fallback first row"
   },
   {
     "slug": "many-relations",
-    "title": "Link lists of related rows with Many::of",
+    "title": "Link lists of related rows with Many::of()",
     "topic": "Relations",
     "description": "Add the rows that belong to a row, filter the list or go through a link table, then write the join condition yourself.",
     "keywords": "Many::of ManyToMany has many list via link table unlimited DEFAULT_LIMIT filter sort Source::column ConditionCollection subquery colleagues"
   },
   {
     "slug": "value-relations",
-    "title": "Link a single value with Value::of",
+    "title": "Link a single value with Value::of()",
     "topic": "Relations",
     "description": "Count related rows, change the aggregate or its conditions, then aggregate with a subquery from another entity.",
     "keywords": "Value::of count aggregate max sum FILTER via link table subquery Fragment asQuery percent share COALESCE NULLIF"
