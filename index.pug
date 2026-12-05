@@ -40,7 +40,7 @@ block main
                             return One::of(Managers::fetch(['name', 'email']));
                         },
                         'employees' => static function (): RelationInterface {
-                            return Many::of(Employees::class)->via('project_employee');
+                            return Many::of(Employees::fetch()->unlimited())->via('project_employee');
                         },
                     ];
                 }
@@ -71,6 +71,7 @@ block main
                         'code' => 'BETA',
                         'manager' => null,                  // no manager
                     ],
+                    // …and GAMMA, also without a manager
                 ]
         .editor-caption
           a(href="https://github.com/f4php/relentity#relations") How relations work
@@ -124,7 +125,9 @@ block main
                       public const string PRIMARY_KEY = 'managerUUID';
                       public const array RELATIONS = [
                           'projects' => static function (): RelationInterface {
-                              return Many::of(Projects::fetch(['code']));
+                              return Many::of(
+                                  Projects::fetch(['code'])->unlimited(),
+                              );
                           },
                       ];
                   }
@@ -255,27 +258,39 @@ block main
               p.compare-note Both sides of the association are mapped, but every query that needs it writes the join again. Each fetch join runs as one statement, and <code>getArrayResult()</code> nests the related rows. Returning fewer fields of each entity takes partial objects or a flat <code>SELECT</code>. <span class="query-count"><b>SQL queries:</b> plain list 1 · with managers 1 · managers with projects 1.</span>
           p.compare-verdict <strong>Relentity.</strong> All three declare the link once. Relentity adds it with one call, in one query. Laravel adds it with one call but runs two queries. Doctrine runs one query, but repeats the join in every one of them.
         +area("pagination")
-          p A list shows 20 projects per page, ordered by code, with a total for the page links. Some screens also show each project’s members, the managers linked through <code>project_member</code>. A project can have many members, and the page must still hold 20 projects.
+          p A list shows 20 projects per page, ordered by code with the UUID breaking ties, with a total for the page links. Some screens also show each project’s members, the managers linked through <code>project_member</code>. A project can have many members, and the page must still hold 20 projects.
           .compare-grid
             +col("Relentity")
               +code("Projects.php · one page", "Relentity")
                 :esc
                   'members' => static function (): RelationInterface {
-                      return ManyToMany::of(Managers::fetch(['name']))
-                          ->via('project_member');
+                      return ManyToMany::of(
+                          Managers::fetch(['name'])->unlimited(),
+                      )->via('project_member');
                   },
 
-                  function projectsPage(int $page, bool $withMembers): array
-                  {
+                  function projectsPage(
+                      int $page,
+                      bool $withMembers,
+                  ): array {
+                      if ($page < 1) {
+                          throw new InvalidArgumentException(
+                              'Page must be 1 or more');
+                      }
+
                       $projects = Projects::fetch(['code'])
-                          ->sortedBy(['code' => 'asc'])
+                          ->sortedBy([
+                              'code' => 'asc',
+                              'projectUUID' => 'asc', // breaks ties
+                          ])
                           ->limitedTo(20, ($page - 1) * 20);
 
                       if ($withMembers) {
                           $projects->with('members');
                       }
 
-                      return $projects->asTable(); // 20 projects either way
+                      // 20 projects either way
+                      return $projects->asTable();
                   }
 
                   $total = Projects::count()->asValue('count');
@@ -289,30 +304,39 @@ block main
                           'project_member', 'projectUUID', 'managerUUID');
                   }
 
-                  function projectsPage(bool $withMembers): LengthAwarePaginator
-                  {
+                  function projectsPage(
+                      bool $withMembers,
+                  ): LengthAwarePaginator {
                       return Project::query()
                           ->orderBy('code')
+                          ->orderBy('projectUUID')
                           ->when($withMembers, fn ($query) =>
                               $query->with('members:managerUUID,name'))
-                          ->paginate(20); // page number from the request
+                          // reads ?page=; an invalid one means 1
+                          ->paginate(20);
                   }
               p.compare-note Correct as well: eager loading runs after the page is cut, as a separate query. <code>paginate()</code> adds the total and the page links. Swap <code>with()</code> for a <code>join()</code>, and the page would count project–member pairs. <span class="query-count"><b>SQL queries:</b> 2 per page, 3 with members.</span>
             +col("Symfony")
               +code("Controller · Doctrine", "Symfony")
                 :esc
-                  // Project: #[ORM\ManyToMany(targetEntity: Manager::class)]
-                  //          #[ORM\JoinTable(name: 'project_member', …)]
+                  // Project: #[ORM\ManyToMany(Manager::class)]
+                  //   #[ORM\JoinTable('project_member', …)]
+                  if ($page < 1) {
+                      throw new InvalidArgumentException(
+                          'Page must be 1 or more');
+                  }
+
                   $query = $em->createQueryBuilder()
                       ->select('p')
                       ->from(Project::class, 'p')
                       ->orderBy('p.code')
+                      ->addOrderBy('p.id')
                       ->setFirstResult(($page - 1) * 20)
                       ->setMaxResults(20);
 
                   if ($withMembers) {
-                      // Joined members multiply the rows, so a plain LIMIT
-                      // would count project–member pairs, not projects:
+                      // Joined members multiply the rows, so
+                      // a plain LIMIT would count pairs:
                       $query->leftJoin('p.members', 'm')->addSelect('m');
                   }
 
@@ -347,14 +371,17 @@ block main
                                           ]),
                                       ),
                                   ])
-                                  ->sortedBy(['createdAt' => 'asc']),
+                                  ->sortedBy([
+                                      'createdAt' => 'asc',
+                                      'taskUUID' => 'asc',
+                                  ]),
                               'projectUUID',
                           );
                       },
                       // a subquery built with f4php/db
                       'sharingMembers' => static function (): RelationInterface {
                           return Many::of(
-                              Projects::fetch(['code']),
+                              Projects::fetch(['code'])->unlimited(),
                               all::of([
                                   '"project"."projectUUID" IN ({#::#})'
                                       => DB::select('theirs.projectUUID')
@@ -397,20 +424,22 @@ block main
               +code("Project.php · relations, scope, query", "Laravel")
                 :esc
                   // An eager load can't read each project's isPublic,
-                  // so the rule becomes two relations and an accessor:
+                  // so the rule becomes two relations and an accessor.
+                  // Not ofMany(): it adds MAX("taskUUID"), and
+                  // PostgreSQL has no max(uuid). An eager limit
+                  // keeps one row per project with row_number():
                   public function nextTask(): HasOne
                   {
                       return $this->hasOne(Task::class, 'projectUUID')
-                          ->ofMany(['createdAt' => 'min'], fn ($query) =>
-                              $query->where('completed', false));
+                          ->where('completed', false)
+                          ->orderBy('createdAt')
+                          ->orderBy('taskUUID')
+                          ->limit(1);
                   }
 
                   public function nextPublicTask(): HasOne
                   {
-                      return $this->hasOne(Task::class, 'projectUUID')
-                          ->ofMany(['createdAt' => 'min'], fn ($query) =>
-                              $query->where('completed', false)
-                                  ->where('isPublic', true));
+                      return $this->nextTask()->where('isPublic', true);
                   }
 
                   public function getVisibleNextTaskAttribute(): ?Task
@@ -450,7 +479,7 @@ block main
                               'project.projectUUID')
                           ->where('completed', false)]);
                   }
-              p.compare-note <code>ofMany()</code> covers the first rule only by splitting it. The second needs a query whose results are attached by hand, or a package such as <code>eloquent-has-many-deep</code>. The third is a scope, so each rule loads its own way. <span class="query-count"><b>SQL queries</b> for 20 projects with all three: 4: projects with the scope, two eager loads for the accessor, and the members query.</span>
+              p.compare-note An eager <code>limit()</code> (Laravel 11 and later) covers the first rule only by splitting it. The second needs a query whose results are attached by hand, or a package such as <code>eloquent-has-many-deep</code>. The third is a scope, so each rule loads its own way. <span class="query-count"><b>SQL queries</b> for 20 projects with all three: 4: projects with the scope, two eager loads for the accessor, and the members query.</span>
             +col("Symfony")
               +code("Project.php · repository", "Symfony")
                 :esc
