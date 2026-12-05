@@ -1,0 +1,21 @@
+//- Building blocks of the front page's examples. Each area's id, eyebrow and title live in the page's areas list.
+mixin area(id)
+  - var a = areas.find(area => area.id === id)
+  section.compare-section.compare-area(id=id aria-labelledby=`${id}-title`)
+    span.level-label= a.eyebrow
+    h2(id=`${id}-title`)= a.title
+    block
+
+//- One framework's column: its +code sample, then a p.compare-note.
+mixin col(framework)
+  .compare-col(class=framework === 'Relentity' && 'is-f4')
+    block
+
+//- Links to the recipes an area covers, titled from templates/recipes.json.
+mixin usedRecipes(...slugs)
+  p.compare-recipes
+    = (slugs.length === 1 ? 'Recipe' : 'Recipes') + ': '
+    each slug, i in slugs
+      if i
+        = ', '
+      a(href=`${root}recipes/${slug}/`)= recipes.find(r => r.slug === slug).title

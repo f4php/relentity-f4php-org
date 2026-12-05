@@ -1,0 +1,9 @@
+[
+  {
+    "slug": "relation-summaries",
+    "title": "Add counts and summaries to each row",
+    "topic": "Aggregates",
+    "description": "Put a count, a row of totals or a grouped series next to each row, then sort and filter by it.",
+    "keywords": "aggregate count sum max Value One Many groupedBy grouped series per month withCount having sort order filter Target::rows"
+  }
+]

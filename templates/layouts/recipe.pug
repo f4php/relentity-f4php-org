@@ -1,0 +1,41 @@
+//- A recipe page. The page's vars block declares its sections, in page order:
+//-   { id, level, title }        a numbered level: Basic, Advanced, Sophisticated, Extreme
+//-   { id, toc, title, nav }     any other section; toc is its contents label, nav adds it to the level links
+//- Title, description, topic and the next recipe come from templates/recipes.json.
+extends base.pug
+
+block main
+  - var levelLinks = sections.filter(s => s.level || s.nav)
+  main.wrap.recipe-page#main
+    aside.contents
+      nav.page-contents(aria-label="On this page")
+        p.contents-title On this page
+        ul
+          each s in sections
+            li: a(href=`#${s.id}`)= s.level || s.toc
+          li: a(href="#references") References
+      nav(aria-label="Recipe index")
+        p.contents-title Recipe index
+        +recipeIndex('../')
+    article
+      header.recipe-intro
+        .recipe-meta
+          nav.breadcrumb(aria-label="Breadcrumb")
+            a(href=`${root}#recipes`) Recipes
+            span(aria-hidden="true") /
+            span= recipe.topic
+          a.markdown-link(href="index.md" type="text/markdown" title="This recipe as Markdown, for coding agents") Markdown
+        h1= recipe.title
+        p.lede!= recipe.description
+        p.prerequisites
+          block prerequisites
+        nav.level-nav(aria-label="Recipe levels")
+          each s in levelLinks
+            a(href=`#${s.id}`)= s.level || s.toc
+      block content
+      section.recipe-resources#references
+        h2 References
+        ul
+          block references
+          if recipe.next
+            li: a(href=`../${recipe.next.slug}/`)= `Next recipe · ${recipe.next.title}`

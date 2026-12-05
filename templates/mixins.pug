@@ -1,0 +1,35 @@
+//- A code sample with its caption and copy button. Write the code unescaped under :esc.
+//-   +code('config/local.php · excerpt')
+//-     :esc
+//-       <?php
+mixin code(label, framework)
+  .code-block
+    .code-bar
+      if framework
+        span
+          b= framework
+      else
+        span= label
+      button.copy(type="button" data-copy aria-label=framework ? `Copy ${framework} code` : 'Copy code' title="Copy code" hidden)
+    pre(tabindex="0")
+      code
+        block
+
+//- A recipe section, with its heading taken from the page's sections list.
+mixin section(id)
+  - var s = sections.find(section => section.id === id)
+  section.recipe-level(id=id)
+    if s.level
+      span.level-label(aria-hidden="true")= s.level
+      h2
+        span.visually-hidden= `${s.level}: `
+        = s.title
+    else
+      h2(id=s.headingId)= s.title
+    block
+
+//- The ordered list of recipes, linked relative to prefix.
+mixin recipeIndex(prefix)
+  ul
+    each r in recipes
+      li: a(href=`${prefix}${r.slug}/` aria-current=recipe && r.slug === recipe.slug && 'page')= r.title

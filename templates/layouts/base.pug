@@ -1,0 +1,52 @@
+//- Every page. Locals from vite.config.js: root (relative path to the site root), recipes, recipe.
+//- A page sets title and description in its vars block, and fills main.
+include ../mixins.pug
+block vars
+- var home = root || './'
+doctype html
+html(lang="en")
+  head
+    meta(charset="utf-8")
+    meta(name="viewport" content="width=device-width, initial-scale=1")
+    meta(name="theme-color" content="#f8f6f1")
+    title= title
+    meta(name="description" content=description)
+    if canonical
+      link(rel="canonical" href=canonical)
+    else
+      meta(name="robots" content="noindex")
+    if recipe
+      link(rel="alternate" type="text/markdown" href="index.md" title="Markdown")
+    link(rel="help" type="text/plain" href=`${root || './'}llms.txt` title="Site guide for coding agents")
+    link(rel="icon" href=`${root}assets/favicon.svg` type="image/svg+xml")
+    link(rel="icon" href=`${root}assets/favicon.png` type="image/png" sizes="32x32")
+    link(rel="apple-touch-icon" href=`${root}assets/apple-touch-icon.png`)
+    link(rel="stylesheet" href=`${root}assets/site.css`)
+    script(type="module" src=`${root}assets/site.js`)
+  body
+    a.skip-link(href="#main") Skip to content
+    header.site-header
+      .wrap.header-inner
+        a.brand(href=home)
+          img(src=`${root}assets/logo.svg` alt="" width="50" height="65")
+          span.brand-name Relentity
+        nav.top-nav(aria-label="Main navigation")
+          a(href=home aria-current=current === 'overview' && 'page') Overview
+          a(href=`${root}#why`) Why
+          a(href=`${root}#examples`) Examples
+          //- Recipes, hidden for now:
+          //- a(href=`${root}#recipes` class=current === 'recipes' && 'is-active') Recipes
+        a.source-link(href="https://github.com/f4php/relentity") GitHub
+    block main
+    footer.site-footer
+      .wrap.footer-inner
+        span
+          | Relentity, part of 
+          a(href="https://f4php.org/") f4php
+        nav(aria-label="Footer")
+          //- Recipe index, hidden for now:
+          //- a(href=`${root}#recipes`) Recipe index
+          a(href="https://github.com/f4php/relentity#overview") Reference
+          a(href="https://github.com/f4php/relentity-f4php-org") Site source
+          a(href=`${root}llms.txt` type="text/plain" title="Site guide for coding agents") llms.txt
+    span.visually-hidden(role="status" data-copy-status)
