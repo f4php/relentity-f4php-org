@@ -1,0 +1,163 @@
+extends /templates/layouts/recipe.pug
+
+block vars
+  -
+    var sections = [
+      {"id": "basic", "level": "Basic", "title": "Link the row a row belongs to"},
+      {"id": "advanced", "level": "Advanced", "title": "Name the columns, or go through a link table"},
+      {"id": "sophisticated", "level": "Sophisticated", "title": "Write the join condition yourself"},
+    ]
+
+block prerequisites
+  | Use PostgreSQL and <code>composer require f4php/relentity</code>. <code>Projects</code> maps to <code>project</code>, <code>Managers</code> to <code>manager</code>, and <code>Tasks</code> to <code>task</code>, each keyed by its UUID column. <a href="../../examples/projects.sql" download>Example schema and data</a>.
+
+block content
+  +section("basic")
+    p <code>One::of()</code> adds a single related row to each row, or <code>null</code> when there is none. Without a condition, it compares the target's primary key on both sides: each project belongs to the manager named in its <code>managerUUID</code> column.
+    +code("Projects.php · PHP")
+      :esc
+        use F4\Relentity\AbstractRelentity;
+        use F4\Relentity\Relation\{One, RelationInterface};
+
+        class Projects extends AbstractRelentity
+        {
+            public const string TABLE_NAME = 'project';
+            public const string PRIMARY_KEY = 'projectUUID';
+            public const array RELATIONS = [
+                // project.managerUUID = manager.managerUUID
+                'manager' => static function (): RelationInterface {
+                    return One::of(Managers::class);
+                },
+            ];
+        }
+
+        $projects = Projects::fetch(['code'])->with('manager')->asTable();
+        // [['code' => 'ALPHA',
+        //   'manager' => ['managerUUID' => '1000…0001', 'name' => 'Ada', ...]],
+        //  ['code' => 'BETA', 'manager' => null],
+        //  ['code' => 'GAMMA', 'manager' => null]]
+    p The relation is a <code>LEFT JOIN LATERAL</code> limited to one row, so it never adds or removes rows. The target's defaults apply to the related row, including <code>DEFAULT_CONCEALING</code>.
+  +section("advanced")
+    p When the key names don't follow the default, name them. A string is a column of the same name on both sides. An array maps a source column to a target column. With a link table, <code>via()</code> takes one condition for each side of it.
+    +code("Projects.php · has one")
+      :esc
+        use F4\Relentity\AbstractRelentity;
+        use F4\Relentity\Relation\{One, RelationInterface};
+
+        class Projects extends AbstractRelentity
+        {
+            public const string TABLE_NAME = 'project';
+            public const string PRIMARY_KEY = 'projectUUID';
+            public const array RELATIONS = [
+                // task.projectUUID = project.projectUUID, the oldest open task
+                'firstOpenTask' => static function (): RelationInterface {
+                    return One::of(
+                        Tasks::fetch(['title', 'createdAt'])
+                            ->matching(['completed' => false])
+                            ->sortedBy(['createdAt' => 'asc', 'taskUUID' => 'asc']),
+                        'projectUUID',
+                    );
+                },
+            ];
+        }
+    +code("Tasks.php · through task_dependency")
+      :esc
+        use F4\Relentity\AbstractRelentity;
+        use F4\Relentity\Relation\{One, RelationInterface};
+
+        class Tasks extends AbstractRelentity
+        {
+            public const string TABLE_NAME = 'task';
+            public const string PRIMARY_KEY = 'taskUUID';
+            public const array RELATIONS = [
+                // task.taskUUID = task_dependency.taskUUID
+                //   AND task_dependency.blockedByUUID = blocker.taskUUID
+                'blocker' => static function (): RelationInterface {
+                    return One::of(Tasks::fetch(['title', 'completed']))->via(
+                        'task_dependency',
+                        ['taskUUID' => 'taskUUID'],          // source => link table
+                        ['blockedByUUID' => 'taskUUID'],     // link table => target
+                    );
+                },
+            ];
+        }
+    +code("Results · PHP")
+      :esc
+        Projects::fetch(['code'])->with('firstOpenTask')->asTable();
+        // [['code' => 'ALPHA', 'firstOpenTask' => ['title' => 'Open',
+        //   'createdAt' => '2026-01-01T09:00:00+00:00']],
+        //  ['code' => 'BETA', 'firstOpenTask' => null], ...]
+
+        Tasks::fetch(['title'])
+            ->with('blocker')
+            ->sortedBy(['createdAt' => 'asc'])
+            ->asTable();
+        // [['title' => 'Open', 'blocker' => ['title' => 'Private', 'completed' => true]],
+        //  ...,
+        //  ['title' => 'Review', 'blocker' => ['title' => 'Open', 'completed' => false]]]
+    ul
+      li A <code>fetch()</code> target filters and sorts the candidates. <code>One</code> keeps the first row in that order, so sort it, and add a unique column to break ties.
+      li <code>firstOpenTask</code> needs <code>'projectUUID'</code>. The default would compare the target's key, <code>taskUUID</code>, which the project table doesn't have.
+      li The source and the target of <code>blocker</code> are the same table. Relentity gives the source row its own alias, so the conditions don't clash.
+      li A link table is checked with <code>EXISTS</code>, so duplicate links never duplicate the related row.
+  +section("sophisticated")
+    p A project's contact is its manager, or, for a project without one, its first member by name. No pair of columns says that, so the condition is a <code>ConditionCollection</code>. It replaces the generated condition completely. <code>Source::column()</code> refers to the project row, and the target is referred to by its table name.
+    +code("Projects.php · a fallback contact")
+      :esc
+        use F4\Relentity\AbstractRelentity;
+        use F4\DB;
+        use F4\DB\AnyConditionCollection as any;
+        use F4\DB\ConditionCollection as all;
+        use F4\Relentity\Relation\{One, RelationInterface, Source};
+
+        class Projects extends AbstractRelentity
+        {
+            public const string TABLE_NAME = 'project';
+            public const string PRIMARY_KEY = 'projectUUID';
+            public const array RELATIONS = [
+                'contact' => static function (): RelationInterface {
+                    // the members of the source project
+                    $members = DB::select('managerUUID')
+                        ->from('project_member')
+                        ->where([
+                            '"project_member"."projectUUID" = {#::#}'
+                                => Source::column('projectUUID'),
+                        ]);
+                    return One::of(
+                        Managers::fetch(['name', 'email'])->sortedBy(['name' => 'asc']),
+                        any::of([
+                            '"manager"."managerUUID" = {#::#}'
+                                => Source::column('managerUUID'),
+                            all::of([
+                                '{#::#} IS NULL' => Source::column('managerUUID'),
+                                '"manager"."managerUUID" IN ({#::#})' => $members,
+                            ]),
+                        ]),
+                    );
+                },
+            ];
+        }
+    +code("Result · PHP")
+      :esc
+        Projects::fetch(['code'])->with('contact')->asTable();
+        // [['code' => 'ALPHA',
+        //   'contact' => ['name' => 'Ada', 'email' => 'ada@example.test']],
+        //  ['code' => 'BETA', 'contact' => null],
+        //  ['code' => 'GAMMA',
+        //   'contact' => ['name' => 'Grace', 'email' => 'grace@example.test']]]
+    ul
+      li <code>Source::column()</code> is a fragment, so it goes through a <code>{#::#}</code> placeholder. <code>{#}</code> would bind it as a value.
+      li Qualify every column of the condition. An unqualified name binds to whichever table in scope has it.
+      li The subquery is an f4php/db builder with no SQL string to maintain, and <code>Source::column()</code> works inside it at any depth.
+      li <code>sortedBy()</code> on the target decides which member wins when a project has several. With a manager, only one row matches.
+    p GAMMA has no manager, and Grace is its only member, so she is the contact. BETA has neither, so its contact is <code>null</code>.
+
+block references
+  li
+    a(href="https://github.com/f4php/relentity#join-conditions") Join conditions
+  li
+    a(href="https://github.com/f4php/relentity#link-tables") Link tables
+  li
+    a(href="https://github.com/f4php/relentity#customizing-the-target") Customizing the target
+  li
+    a(href="https://github.com/f4php/relentity#completely-custom-conditions") Completely custom conditions

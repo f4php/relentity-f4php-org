@@ -1,9 +1,51 @@
 [
   {
-    "slug": "relation-summaries",
-    "title": "Add counts and summaries to each row",
-    "topic": "Aggregates",
-    "description": "Put a count, a row of totals or a grouped series next to each row, then sort and filter by it.",
-    "keywords": "aggregate count sum max Value One Many groupedBy grouped series per month withCount having sort order filter Target::rows"
+    "slug": "define-entities",
+    "title": "Define an entity and its helpers",
+    "topic": "Entities",
+    "description": "Declare a table, its key and its defaults, then name your filters and statement shapes as chainable helper methods.",
+    "keywords": "entity class TABLE_NAME PRIMARY_KEY DEFAULT_ORDER DEFAULT_LIMIT DEFAULT_CONCEALING helper method matching chain search filter selecting revealing limitedTo sign in password"
+  },
+  {
+    "slug": "tail-methods",
+    "title": "End a statement with the right tail method",
+    "topic": "Statements",
+    "description": "Pick asTable(), asRow(), asValue() or execute() by what the caller needs, and pass arguments to the tail.",
+    "keywords": "tail asTable asRow asValue execute commit asQuery returning stopAfter add change remove insert update delete result rows"
+  },
+  {
+    "slug": "query-and-sql",
+    "title": "Turn a statement into a query, SQL and parameters",
+    "topic": "Statements",
+    "description": "Read the SQL of a statement, get its prepared query and parameters, and use it inside an f4php/db query.",
+    "keywords": "asSQL asQuery getPreparedStatement parameters placeholders debug test log DB with CTE subquery f4php/db builder"
+  },
+  {
+    "slug": "one-relations",
+    "title": "Link one related row with One::of",
+    "topic": "Relations",
+    "description": "Add the row a row belongs to, name the columns or a link table, then write the join condition yourself.",
+    "keywords": "One::of belongs to has one join condition column array via link table Source::column ConditionCollection any all fallback first row"
+  },
+  {
+    "slug": "many-relations",
+    "title": "Link lists of related rows with Many::of",
+    "topic": "Relations",
+    "description": "Add the rows that belong to a row, filter the list or go through a link table, then write the join condition yourself.",
+    "keywords": "Many::of ManyToMany has many list via link table unlimited DEFAULT_LIMIT filter sort Source::column ConditionCollection subquery colleagues"
+  },
+  {
+    "slug": "value-relations",
+    "title": "Link a single value with Value::of",
+    "topic": "Relations",
+    "description": "Count related rows, change the aggregate or its conditions, then aggregate with a subquery from another entity.",
+    "keywords": "Value::of count aggregate max sum FILTER via link table subquery Fragment asQuery percent share COALESCE NULLIF"
+  },
+  {
+    "slug": "reuse-statements",
+    "title": "Reuse a statement without changing it",
+    "topic": "Statements",
+    "description": "Statements are mutable. Clone a base before you branch it, and clone what a relation closure captures.",
+    "keywords": "clone reuse mutable base statement branch factory closure capture with() relation template copy"
   }
 ]

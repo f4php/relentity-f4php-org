@@ -1,0 +1,143 @@
+extends /templates/layouts/recipe.pug
+
+block vars
+  -
+    var sections = [
+      {"id": "basic", "level": "Basic", "title": "Link the rows that belong to a row"},
+      {"id": "advanced", "level": "Advanced", "title": "Filter the list, or go through a link table"},
+      {"id": "sophisticated", "level": "Sophisticated", "title": "Write the join condition yourself"},
+    ]
+
+block prerequisites
+  | Use PostgreSQL and <code>composer require f4php/relentity</code>. <code>Projects</code> maps to <code>project</code>, sorted by <code>code</code>, <code>Managers</code> to <code>manager</code>, sorted by <code>name</code>, and <code>Tasks</code> to <code>task</code>. <a href="../../examples/projects.sql" download>Example schema and data</a>.
+
+block content
+  +section("basic")
+    p <code>Many::of()</code> adds a list of related rows to each row. Without a condition, it compares the source's primary key on both sides: the tasks of a project are those with its <code>projectUUID</code>.
+    +code("Projects.php · PHP")
+      :esc
+        use F4\Relentity\AbstractRelentity;
+        use F4\Relentity\Relation\{Many, RelationInterface};
+
+        class Projects extends AbstractRelentity
+        {
+            public const string TABLE_NAME = 'project';
+            public const string PRIMARY_KEY = 'projectUUID';
+            public const array DEFAULT_ORDER = ['code' => 'asc'];
+            public const array RELATIONS = [
+                // project.projectUUID = task.projectUUID
+                'tasks' => static function (): RelationInterface {
+                    return Many::of(Tasks::class);
+                },
+            ];
+        }
+
+        $projects = Projects::fetch(['code'])->with('tasks')->asTable();
+        // [['code' => 'ALPHA',
+        //   'tasks' => [['title' => 'Open', ...], ['title' => 'Private', ...], ...]],
+        //  ['code' => 'BETA', 'tasks' => null],
+        //  ['code' => 'GAMMA', 'tasks' => [['title' => 'Hidden project', ...]]]]
+    ul
+      li The list is built as JSON inside the same statement, so three projects stay three rows, however many tasks they have.
+      li A project without tasks gets <code>null</code>, not an empty list. Iterate over <code>$project['tasks'] ?? []</code>.
+      li The target's <code>DEFAULT_LIMIT</code>, 100 unless redefined, applies to each list. The next level shows how to lift it.
+  +section("advanced")
+    p A <code>fetch()</code> target filters, sorts and limits the list like any other statement. <code>via()</code> relates the rows through a link table, here <code>project_member</code>, whose column names follow the default.
+    +code("Projects.php · filtered and linked")
+      :esc
+        use F4\Relentity\AbstractRelentity;
+        use F4\Relentity\Relation\{Many, ManyToMany, RelationInterface};
+
+        class Projects extends AbstractRelentity
+        {
+            public const string TABLE_NAME = 'project';
+            public const string PRIMARY_KEY = 'projectUUID';
+            public const array DEFAULT_ORDER = ['code' => 'asc'];
+            public const array RELATIONS = [
+                // project.projectUUID = task.projectUUID, open tasks only, oldest first
+                'openTasks' => static function (): RelationInterface {
+                    return Many::of(
+                        Tasks::fetch(['title', 'createdAt'])
+                            ->matching(['completed' => false])
+                            ->sortedBy(['createdAt' => 'asc', 'taskUUID' => 'asc'])
+                            ->unlimited(),
+                    );
+                },
+                // project.projectUUID = project_member.projectUUID
+                //   AND project_member.managerUUID = manager.managerUUID
+                'members' => static function (): RelationInterface {
+                    return ManyToMany::of(Managers::fetch(['name'])->unlimited())
+                        ->via('project_member');
+                },
+            ];
+        }
+    +code("Result · PHP")
+      :esc
+        Projects::fetch(['code'])->with('openTasks', 'members')->asTable();
+        // [['code' => 'ALPHA',
+        //   'openTasks' => [['title' => 'Open', ...], ['title' => 'Review', ...]],
+        //   'members' => [['name' => 'Ada'], ['name' => 'Grace']]],
+        //  ['code' => 'BETA', 'openTasks' => null, 'members' => null],
+        //  ['code' => 'GAMMA', 'openTasks' => null, 'members' => [['name' => 'Grace']]]]
+    ul
+      li The target's conditions add to the relation's condition with <code>AND</code>. The relation still matches tasks by project.
+      li <code>unlimited()</code> returns every related row. Use <code>limitedTo(5)</code> instead for a preview, such as the five oldest open tasks.
+      li <code>ManyToMany</code> is an alias of <code>Many</code>, for readability. When the link table's columns are named differently, pass a condition for each side: <code>via('project_member', ['projectUUID' => 'projectId'], ['managerId' => 'managerUUID'])</code>.
+      li Members come sorted by name because that's the <code>DEFAULT_ORDER</code> of <code>Managers</code>.
+  +section("sophisticated")
+    p A manager's colleagues are the other managers who share a project with them. That relation runs through the link table twice and leaves the manager out, so the condition is a <code>ConditionCollection</code>. It replaces the generated condition completely.
+    +code("Managers.php · colleagues")
+      :esc
+        use F4\Relentity\AbstractRelentity;
+        use F4\DB;
+        use F4\DB\ConditionCollection as all;
+        use F4\Relentity\Relation\{Many, RelationInterface, Source};
+
+        class Managers extends AbstractRelentity
+        {
+            public const string TABLE_NAME = 'manager';
+            public const string PRIMARY_KEY = 'managerUUID';
+            public const array DEFAULT_ORDER = ['name' => 'asc'];
+            public const array DEFAULT_CONCEALING = ['passwordHash'];
+            public const array RELATIONS = [
+                'colleagues' => static function (): RelationInterface {
+                    // managers on any project of the source manager
+                    $sharing = DB::select('theirs.managerUUID')
+                        ->from('project_member ours')
+                        ->join('project_member theirs')
+                        ->on(['"theirs"."projectUUID" = "ours"."projectUUID"'])
+                        ->where([
+                            '"ours"."managerUUID" = {#::#}'
+                                => Source::column('managerUUID'),
+                        ]);
+                    return Many::of(
+                        Managers::fetch(['name'])->unlimited(),
+                        all::of([
+                            '"manager"."managerUUID" <> {#::#}'
+                                => Source::column('managerUUID'),
+                            '"manager"."managerUUID" IN ({#::#})' => $sharing,
+                        ]),
+                    );
+                },
+            ];
+        }
+    +code("Result · PHP")
+      :esc
+        Managers::fetch(['name'])->with('colleagues')->asTable();
+        // [['name' => 'Ada', 'colleagues' => [['name' => 'Grace']]],
+        //  ['name' => 'Grace', 'colleagues' => [['name' => 'Ada']]]]
+    ul
+      li <code>Source::column()</code> refers to the manager whose colleagues are listed, in the condition and inside the subquery. The target is <code>"manager"</code>, the same table as the source, and the two don't clash.
+      li <code>IN</code> with a subquery returns each colleague once, even when two managers share several projects. A join would repeat them.
+      li The subquery is an f4php/db builder, so the relation keeps no SQL string of its own.
+      li The target still applies its own defaults, so colleagues come sorted by name.
+
+block references
+  li
+    a(href="https://github.com/f4php/relentity#declaring-relations") Declaring relations
+  li
+    a(href="https://github.com/f4php/relentity#join-conditions") Join conditions
+  li
+    a(href="https://github.com/f4php/relentity#link-tables") Link tables
+  li
+    a(href="https://github.com/f4php/relentity#completely-custom-conditions") Completely custom conditions

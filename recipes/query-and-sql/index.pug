@@ -1,0 +1,111 @@
+extends /templates/layouts/recipe.pug
+
+block vars
+  -
+    var sections = [
+      {"id": "basic", "level": "Basic", "title": "Read the SQL of a statement"},
+      {"id": "advanced", "level": "Advanced", "title": "Get the query and its parameters"},
+      {"id": "sophisticated", "level": "Sophisticated", "title": "Use a Relentity inside a DB query"},
+    ]
+
+block prerequisites
+  | Use PostgreSQL and <code>composer require f4php/relentity</code>. <code>Projects</code> maps to <code>project</code> and <code>Managers</code> to <code>manager</code>. <a href="../../examples/projects.sql" download>Example schema and data</a>.
+
+block content
+  +section("basic")
+    p <code>asSQL()</code> builds a statement without running it, and returns its SQL with the values written in, escaped. Use it in a debugger, a log line or a failing test.
+    +code("Inspect · PHP")
+      :esc
+        echo Projects::fetch(['code'])
+            ->matching(['enabled' => true, 'code' => ['ALPHA', 'GAMMA']])
+            ->asSQL();
+        // SELECT "code" FROM "project"
+        //   WHERE "enabled" = TRUE AND "code" IN ('ALPHA','GAMMA') LIMIT 100
+    p This text is for people to read. When the statement is executed, the values are bound as parameters, and the database never receives this text. The PostgreSQL adapter may open a connection to escape the values.
+  +section("advanced")
+    p <code>asQuery()</code> returns the statement as an f4php/db query builder. Its prepared statement holds what the database receives: the SQL with numbered placeholders, and the parameters in order.
+    +code("Query and parameters · PHP")
+      :esc
+        $query = Projects::fetch(['code'])
+            ->with('manager')
+            ->matching(['enabled' => true, 'code' => ['ALPHA', 'GAMMA']])
+            ->asQuery();
+
+        $prepared = $query->getPreparedStatement();
+        $prepared->query;
+        // SELECT "code", "manager"."___relation_rows___" AS "manager" FROM "project"
+        //   LEFT JOIN LATERAL (…) AS "manager" ON true
+        //   WHERE "enabled" = $1 AND "code" IN ($2,$3) LIMIT 100
+        $prepared->parameters;
+        // [true, 'ALPHA', 'GAMMA']
+    ul
+      li A list becomes one placeholder per element, so <code>IN ($2,$3)</code> grows with the list.
+      li A relation is part of the same statement. Its parameters are numbered with the rest.
+      li Compare <code>$prepared->query</code> in tests: it doesn't depend on the values, and needs no connection to escape them.
+      li The builder runs the statement as well, with <code>asTable()</code>, <code>asRow()</code>, <code>asValue()</code> or <code>commit()</code>, after you extend it with methods such as <code>useAdapter()</code>.
+  +section("sophisticated")
+    p A report sums open tasks per account. Relentity gives each enabled project its open task count, and the f4php/db builder groups those rows. The statement goes into the query as a common table expression, and its parameters come with it.
+    +code("Projects.php · relation")
+      :esc
+        use F4\Relentity\AbstractRelentity;
+        use F4\Relentity\Relation\{RelationInterface, Value};
+
+        class Projects extends AbstractRelentity
+        {
+            public const string TABLE_NAME = 'project';
+            public const string PRIMARY_KEY = 'projectUUID';
+            public const array RELATIONS = [
+                'openTaskCount' => static function (): RelationInterface {
+                    return Value::of(Tasks::count()->matching(['completed' => false]));
+                },
+            ];
+        }
+    +code("Report · PHP")
+      :esc
+        use F4\DB;
+
+        $perProject = Projects::fetch(['accountUUID', 'code'])
+            ->with('openTaskCount')
+            ->matching(['enabled' => true])
+            ->unlimited();
+
+        $report = DB::with(['p' => $perProject->asQuery()])
+            ->select(['accountUUID', 'sum("openTaskCount") AS "openTasks"'])
+            ->from('p')
+            ->groupBy('accountUUID')
+            ->orderBy(['openTasks' => 'desc']);
+
+        $report->asTable();
+        // [['accountUUID' => '3000…0001', 'openTasks' => '2'],
+        //  ['accountUUID' => '3000…0002', 'openTasks' => '0']]
+    p The prepared statement of the outer query numbers the parameters of both parts in one sequence:
+    +code("Generated statement · SQL")
+      :esc
+        WITH "p" AS (
+            SELECT "accountUUID", "code",
+                "openTaskCount"."___relation_rows___" AS "openTaskCount"
+            FROM "project"
+            LEFT JOIN LATERAL (
+                SELECT (SELECT COUNT(*) AS "count" FROM "task"
+                    WHERE "completed" = $1 AND (…)) AS "___relation_rows___" …
+            ) AS "openTaskCount" ON true
+            WHERE "enabled" = $2
+        )
+        SELECT "accountUUID", sum("openTaskCount") AS "openTasks"
+        FROM "p" GROUP BY ("accountUUID") ORDER BY "openTasks" DESC
+        -- parameters: [false, true]
+    ul
+      li <code>unlimited()</code> matters here. Without it, <code>DEFAULT_LIMIT</code> would cut the CTE at 100 projects, and the totals would be silently wrong.
+      li The relation's alias is a column of the CTE, so the outer query reads <code>openTaskCount</code> like any other column.
+      li <code>sum()</code> of an integer returns <code>numeric</code>, which PHP receives as an exact string, such as <code>'2'</code>.
+      li A builder used as a value in <code>DB::with()</code>, <code>where()</code> or a <code>{#::#}</code> placeholder becomes a subquery, so any Relentity statement fits wherever f4php/db expects a query.
+
+block references
+  li
+    a(href="https://github.com/f4php/relentity#quick-start") Quick start
+  li
+    a(href="https://github.com/f4php/relentity#ending-a-statement") Ending a statement
+  li
+    a(href="https://github.com/f4php/relentity#testing-the-sql-of-relations") Testing the SQL of relations
+  li
+    a(href="https://github.com/f4php/db") f4php/db

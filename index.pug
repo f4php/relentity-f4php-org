@@ -536,30 +536,28 @@ block main
                   }
               p.compare-note Doctrine associations follow foreign keys and carry no conditions. The first rule becomes a lazy getter, and the other two become native SQL in the repository, merged with the entities by hand. <span class="query-count"><b>SQL queries</b> for 20 projects with all three: 23: projects, one <code>getNextTask()</code> per project, and two repository queries.</span>
           p.compare-verdict <strong>Relentity.</strong> Each rule stays a relation, declared next to the others, whatever SQL it takes. In Laravel and Doctrine, the same three rules turn into accessors, scopes, getters and native queries, each loaded its own way. For a page of 20 projects, that’s 1 query in Relentity, 4 in Laravel and 23 in Doctrine.
-    //- Recipes section, hidden for now. To bring it back, delete the two comment lines and outdent the block by two spaces.
-    //-
-      section.recipe-band#recipes(aria-labelledby="recipes-title")
-        .wrap.catalog
-          nav.contents(aria-label="Recipe index")
-            p.contents-title Recipe index
-            +recipeIndex('recipes/')
-          div
-            .section-head
-              div
-                h2#recipes-title Recipes
-                p Each recipe grows from a Basic example to a Sophisticated one, on the same example schema.
-              .recipe-filter(hidden)
-                label.visually-hidden(for="recipe-search") Filter recipes
-                input#recipe-search(type="search" placeholder="Filter recipes" data-recipe-filter)
-            .recipe-grid#recipe-list
-              each r in recipes
-                article.recipe-card(data-recipe=r.keywords)
-                  a(href=`recipes/${r.slug}/`)
-                    span.package-label= r.topic
-                    h3= r.title
-                    p!= r.description
-            p.visually-hidden(role="status" data-filter-status)
-            p.filter-status(data-filter-empty hidden) No matching recipes. Try a technique, such as relation or count.
+    section.recipe-band#recipes(aria-labelledby="recipes-title")
+      .wrap.catalog
+        nav.contents(aria-label="Recipe index")
+          p.contents-title Recipe index
+          +recipeIndex('recipes/')
+        div
+          .section-head
+            div
+              h2#recipes-title Recipes
+              p Each recipe grows from a Basic example to a Sophisticated one, on the same example schema.
+            .recipe-filter(hidden)
+              label.visually-hidden(for="recipe-search") Filter recipes
+              input#recipe-search(type="search" placeholder="Filter recipes" data-recipe-filter)
+          .recipe-grid#recipe-list
+            each r in recipes
+              article.recipe-card(data-recipe=r.keywords)
+                a(href=`recipes/${r.slug}/`)
+                  span.package-label= r.topic
+                  h3= r.title
+                  p!= r.description
+          p.visually-hidden(role="status" data-filter-status)
+          p.filter-status(data-filter-empty hidden) No matching recipes. Try a technique, such as relation or count.
     section.wrap.lower-section#get-started(aria-labelledby="start-title")
       div
         h2#start-title Get started

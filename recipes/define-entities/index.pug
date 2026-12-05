@@ -1,0 +1,132 @@
+extends /templates/layouts/recipe.pug
+
+block vars
+  -
+    var sections = [
+      {"id": "basic", "level": "Basic", "title": "Declare a table, its key and its defaults"},
+      {"id": "advanced", "level": "Advanced", "title": "Add filters that chain"},
+      {"id": "sophisticated", "level": "Sophisticated", "title": "Shape a whole statement in a helper"},
+    ]
+
+block prerequisites
+  | Use PostgreSQL and <code>composer require f4php/relentity</code>. The examples query the <code>manager</code> and <code>project</code> tables. <a href="../../examples/projects.sql" download>Example schema and data</a>.
+
+block content
+  +section("basic")
+    p An entity is a class that names its table and its primary key. Optional <code>DEFAULT_</code> constants shape every statement started from it. Here, managers come sorted by name, and their password hashes never leave the database layer.
+    +code("Managers.php · PHP")
+      :esc
+        use F4\Relentity\AbstractRelentity;
+
+        class Managers extends AbstractRelentity
+        {
+            public const string TABLE_NAME = 'manager';
+            public const string PRIMARY_KEY = 'managerUUID';
+            public const array DEFAULT_ORDER = ['name' => 'asc'];
+            public const array DEFAULT_CONCEALING = ['passwordHash'];
+        }
+
+        $managers = Managers::fetch()->asTable();
+        // [['managerUUID' => '1000…0001', 'name' => 'Ada',
+        //   'email' => 'ada@example.test'],
+        //  ['managerUUID' => '1000…0002', 'name' => 'Grace',
+        //   'email' => 'grace@example.test']]
+    p The statement is <code>SELECT "manager".* FROM "manager" ORDER BY "name" ASC LIMIT 100</code>. The <code>LIMIT</code> is <code>DEFAULT_LIMIT</code>, which is 100 unless the entity redefines it. <code>passwordHash</code> is still selected, and removed from each row before your code sees it.
+    p A key of several columns is a list, such as <code>PRIMARY_KEY = ['taskUUID', 'blockedByUUID']</code> for a link table.
+  +section("advanced")
+    p A helper method turns a rule into a name. It calls <code>$this->matching()</code> with its arguments and returns <code>$this</code>, so helpers chain with each other and with the built-in methods.
+    +code("Managers.php · filter helpers")
+      :esc
+        use F4\Relentity\AbstractRelentity;
+        use F4\DB;
+        use F4\DB\AnyConditionCollection as any;
+
+        class Managers extends AbstractRelentity
+        {
+            public const string TABLE_NAME = 'manager';
+            public const string PRIMARY_KEY = 'managerUUID';
+            public const array DEFAULT_ORDER = ['name' => 'asc'];
+            public const array DEFAULT_CONCEALING = ['passwordHash'];
+
+            public function search(string $text): static
+            {
+                $pattern = '%' . addcslashes($text, '%_\\') . '%';
+                return $this->matching(any::of([
+                    '"manager"."name" ILIKE {#}' => $pattern,
+                    '"manager"."email" ILIKE {#}' => $pattern,
+                ]));
+            }
+
+            public function managingAccount(string $accountUUID): static
+            {
+                return $this->matching([
+                    '"manager"."managerUUID" IN ({#::#})' => DB::select('managerUUID')
+                        ->from('project')
+                        ->where(['accountUUID' => $accountUUID, 'enabled' => true]),
+                ]);
+            }
+        }
+    +code("Chain them · PHP")
+      :esc
+        $managers = Managers::fetch()
+            ->search('a')
+            ->managingAccount($accountUUID)
+            ->asTable();
+        // [['managerUUID' => '1000…0001', 'name' => 'Ada',
+        //   'email' => 'ada@example.test']]
+    p Each <code>matching()</code> call adds its conditions with <code>AND</code>, and <code>any::of()</code> groups an <code>OR</code> inside one of them. Every value is bound as a parameter:
+    +code("Generated statement · SQL")
+      :esc
+        SELECT "manager".* FROM "manager"
+        WHERE ("manager"."name" ILIKE $1 OR "manager"."email" ILIKE $2)
+          AND "manager"."managerUUID" IN (
+              SELECT "managerUUID" FROM "project"
+              WHERE "accountUUID" = $3 AND "enabled" = $4)
+        ORDER BY "name" ASC LIMIT 100
+    p <code>addcslashes()</code> escapes <code>%</code> and <code>_</code> in the search text, so they match themselves instead of acting as wildcards.
+  +section("sophisticated")
+    p A helper can shape more than the filter. Signing in needs the hash that <code>DEFAULT_CONCEALING</code> hides, and only a few columns of a single row. One helper asks for exactly that, so the exception to the concealment lives in one named place.
+    +code("Managers.php · a sign-in helper")
+      :esc
+        use F4\Relentity\AbstractRelentity;
+
+        class Managers extends AbstractRelentity
+        {
+            public const string TABLE_NAME = 'manager';
+            public const string PRIMARY_KEY = 'managerUUID';
+            public const array DEFAULT_ORDER = ['name' => 'asc'];
+            public const array DEFAULT_CONCEALING = ['passwordHash'];
+
+            public function forSignIn(string $email): static
+            {
+                return $this
+                    ->selecting(['managerUUID', 'name', 'passwordHash'])
+                    ->revealing('passwordHash')
+                    ->matching(['email' => mb_strtolower(trim($email))])
+                    ->limitedTo(1);
+            }
+        }
+    +code("Sign in · PHP")
+      :esc
+        $manager = Managers::fetch()->forSignIn(' Grace@Example.test ')->asRow();
+        // ['managerUUID' => '1000…0002', 'name' => 'Grace', 'passwordHash' => '…']
+
+        if ($manager === null || !password_verify($password, $manager['passwordHash'])) {
+            throw new InvalidCredentialsException();
+        }
+    ul
+      li <code>selecting()</code> replaces the columns given to <code>fetch()</code>, or <code>DEFAULT_SELECT</code>, instead of adding to them.
+      li <code>revealing()</code> undoes a default concealment for this statement only. <code>concealing()</code> always wins over it, whatever the order of the calls.
+      li <code>limitedTo(1)</code> puts <code>LIMIT 1</code> in the SQL. <code>asRow()</code> alone would still run the query with <code>DEFAULT_LIMIT</code> and keep the first row.
+      li The helper normalizes its argument before it binds it. An unknown address returns <code>null</code> from <code>asRow()</code>.
+    p Keep helpers that reveal data few and clearly named. Any statement can call <code>revealing()</code>, so a single helper is what makes the exception easy to find in a review.
+
+block references
+  li
+    a(href="https://github.com/f4php/relentity#quick-start") Quick start
+  li
+    a(href="https://github.com/f4php/relentity#entity-defaults") Entity defaults
+  li
+    a(href="https://github.com/f4php/relentity#concealing-columns") Concealing columns
+  li
+    a(href="https://github.com/f4php/relentity#shaping-a-statement") Shaping a statement

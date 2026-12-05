@@ -1,0 +1,107 @@
+extends /templates/layouts/recipe.pug
+
+block vars
+  -
+    var sections = [
+      {"id": "basic", "level": "Basic", "title": "Clone before you change a statement"},
+      {"id": "advanced", "level": "Advanced", "title": "Branch one base into several statements"},
+      {"id": "sophisticated", "level": "Sophisticated", "title": "Clone what a relation closure captures"},
+    ]
+
+block prerequisites
+  | Use PostgreSQL and <code>composer require f4php/relentity</code>. <code>Projects</code> maps to <code>project</code>, sorted by <code>code</code>, with a <code>manager</code> relation, and <code>Tasks</code> to <code>task</code>. <a href="../../examples/projects.sql" download>Example schema and data</a>.
+
+block content
+  +section("basic")
+    p A statement is a mutable object. Every chained method changes the statement it is called on and returns that same object. A second variable taken from a chain points at the first statement, not at a copy.
+    +code("The surprise · PHP")
+      :esc
+        $enabled = Projects::fetch(['code'])->matching(['enabled' => true]);
+        $alpha = $enabled->matching(['code' => 'ALPHA']);
+
+        $alpha->asTable();     // [['code' => 'ALPHA']]
+        $enabled->asTable();   // [['code' => 'ALPHA']], not ALPHA and GAMMA
+        $alpha === $enabled;   // true
+    p <code>clone</code> makes the copy that the second line meant:
+    +code("The fix · PHP")
+      :esc
+        $enabled = Projects::fetch(['code'])->matching(['enabled' => true]);
+        $alpha = (clone $enabled)->matching(['code' => 'ALPHA']);
+
+        $alpha->asTable();     // [['code' => 'ALPHA']]
+        $enabled->asTable();   // [['code' => 'ALPHA'], ['code' => 'GAMMA']]
+    p The rule is short: clone a statement before you change it, whenever the original is still used afterwards. Running a statement doesn't change it, so the same statement can be executed many times.
+  +section("advanced")
+    p A page of projects, a list of codes and the first code all share one filter. Build the base once, and clone it for each statement. Each branch adds its own relations, limit and tail, and the base stays as built.
+    +code("Branch · PHP")
+      :esc
+        $visible = Projects::fetch(['code'])->matching(['enabled' => true]);
+
+        $page = (clone $visible)->with('manager')->limitedTo(20, 0)->asTable();
+        // [['code' => 'ALPHA', 'manager' => ['name' => 'Ada']],
+        //  ['code' => 'GAMMA', 'manager' => null]]
+
+        $codes = array_column((clone $visible)->unlimited()->asTable(), 'code');
+        // ['ALPHA', 'GAMMA']
+
+        $first = (clone $visible)->limitedTo(1)->asValue('code');
+        // 'ALPHA'
+
+        echo $visible->asSQL();
+        // SELECT "code" FROM "project" WHERE "enabled" = TRUE
+        //   ORDER BY "code" ASC LIMIT 100
+    p When the base takes arguments, a function that returns a new statement each time avoids the question altogether. Callers then change their copy freely:
+    +code("A factory · PHP")
+      :esc
+        function visibleProjects(string $accountUUID): Projects
+        {
+            return Projects::fetch(['code'])
+                ->matching(['enabled' => true, 'accountUUID' => $accountUUID]);
+        }
+
+        $page = visibleProjects($accountUUID)->with('manager')->limitedTo(20)->asTable();
+        $first = visibleProjects($accountUUID)->limitedTo(1)->asValue('code');
+    p A function that receives a statement from its caller should clone it before changing it, unless changing it is the function's job, as with a helper method that returns <code>$this</code>.
+  +section("sophisticated")
+    p A relation closure runs when the statement is built, by <code>asQuery()</code> or by the tail, not when <code>with()</code> is called. A statement that the closure captures is read at that later moment, with every change made to it in between.
+    +code("A late change leaks in · PHP")
+      :esc
+        use F4\Relentity\Relation\Many;
+
+        $open = Tasks::fetch(['title'])->matching(['completed' => false])->unlimited();
+        $projects = Projects::fetch(['code'])
+            ->with(['openTasks' => fn() => Many::of($open)]);
+
+        $open->matching(['isPublic' => false]);   // meant for another list
+
+        $projects->asTable();
+        // every openTasks is null: the relation now asks for open private tasks
+    p Clone when you capture, not inside the closure. A <code>clone</code> inside the closure would run at build time too, and copy the changed statement:
+    +code("Capture a copy · PHP")
+      :esc
+        $open = Tasks::fetch(['title'])->matching(['completed' => false])->unlimited();
+        $target = clone $open;
+        $projects = Projects::fetch(['code'])
+            ->with(['openTasks' => fn() => Many::of($target)]);
+
+        $open->matching(['isPublic' => false]);   // changes $open only
+
+        $projects->asTable();
+        // [['code' => 'ALPHA',
+        //   'openTasks' => [['title' => 'Open'], ['title' => 'Review']]],
+        //  ['code' => 'BETA', 'openTasks' => null],
+        //  ['code' => 'GAMMA', 'openTasks' => null]]
+    ul
+      li The relation clones its target when it adds the join condition, so <code>$target</code> itself is never changed by being used in a relation. It can still be executed on its own afterwards.
+      li Relations declared in <code>RELATIONS</code> build a new target on every call, so they don't capture anything and need no clone.
+      li <code>clone</code> is shallow. A statement keeps its settings in arrays, which PHP copies, so the copy is independent. Objects you pass in, such as a <code>ConditionCollection</code>, are shared by both copies, so don't change one after passing it.
+
+block references
+  li
+    a(href="https://github.com/f4php/relentity#quick-start") Quick start
+  li
+    a(href="https://github.com/f4php/relentity#shaping-a-statement") Shaping a statement
+  li
+    a(href="https://github.com/f4php/relentity#choosing-relations-per-query") Choosing relations per query
+  li
+    a(href="https://github.com/f4php/relentity#relations-that-depend-on-the-source") Relations that depend on the source

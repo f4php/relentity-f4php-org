@@ -1,0 +1,93 @@
+extends /templates/layouts/recipe.pug
+
+block vars
+  -
+    var sections = [
+      {"id": "basic", "level": "Basic", "title": "Read rows, a row or a value"},
+      {"id": "advanced", "level": "Advanced", "title": "Run a write, with or without its result"},
+      {"id": "sophisticated", "level": "Sophisticated", "title": "Pass arguments to the tail"},
+    ]
+
+block prerequisites
+  | Use PostgreSQL and <code>composer require f4php/relentity</code>. <code>Projects</code> maps to <code>project</code>, sorted by <code>code</code>, <code>Tasks</code> to <code>task</code>, and <code>Managers</code> to <code>manager</code>, with <code>passwordHash</code> concealed. <a href="../../examples/projects.sql" download>Example schema and data</a>.
+
+block content
+  +section("basic")
+    p A statement does nothing until its last call, the tail method. The tail executes it and decides the shape of the result. Choose it by what the caller needs.
+    +code("Read · PHP")
+      :esc
+        // every row: a list of arrays, empty when nothing matches
+        $projects = Projects::fetch(['code', 'enabled'])->asTable();
+        // [['code' => 'ALPHA', 'enabled' => true], ['code' => 'BETA', ...], ...]
+
+        // the first row, or null when nothing matches
+        $gamma = Projects::fetch(['code', 'enabled'])
+            ->matching(['code' => 'GAMMA'])
+            ->asRow();
+        // ['code' => 'GAMMA', 'enabled' => true]
+
+        // one value of the first row: the first column by default
+        $enabled = Projects::count()->matching(['enabled' => true])->asValue();
+        // 2
+    p <code>asTable()</code> suits lists, <code>asRow()</code> a lookup by key, and <code>asValue()</code> a count or a single column. Each returns plain PHP arrays and scalars, already typed: <code>enabled</code> is a <code>bool</code>, and the count an <code>int</code>.
+  +section("advanced")
+    p Writes end the same way. <code>add()</code>, <code>change()</code> and <code>remove()</code> return the affected rows through <code>RETURNING *</code>, so the tail picks how many of them you keep. <code>execute()</code> runs the statement and discards its result.
+    +code("Write · PHP")
+      :esc
+        // the inserted row, as stored
+        $task = Tasks::add([
+            'taskUUID' => $taskUUID,
+            'projectUUID' => $projectUUID,
+            'title' => 'Write docs',
+            'createdAt' => 'now',
+            'completed' => false,
+            'isPublic' => true,
+        ])->asRow();
+
+        // every changed row
+        $closed = Tasks::change(['completed' => true])
+            ->matching(['projectUUID' => $projectUUID, 'completed' => false])
+            ->asTable();
+
+        // no result needed
+        Tasks::remove()->matching(['taskUUID' => $task['taskUUID']])->execute();
+    ul
+      li <code>change()</code> and <code>remove()</code> affect every row that matches, and ignore <code>limitedTo()</code>. Narrow them with <code>matching()</code>, for example by the primary key.
+      li <code>asTable()</code> after <code>change()</code> tells you which rows were changed, and an empty list means none were.
+      li <code>execute()</code> returns nothing. Use it when the caller only needs the write to happen.
+  +section("sophisticated")
+    p The tails take arguments. <code>asValue()</code> picks a column of the first row, and <code>asQuery()</code> replaces the selected columns of a read or the <code>RETURNING</code> list of a write before you execute it.
+    +code("Tail arguments · PHP")
+      :esc
+        // a column by name, not by position
+        $email = Managers::fetch()->matching(['name' => 'Ada'])->asValue('email');
+        // 'ada@example.test'
+
+        // another RETURNING list, for this write only
+        $changed = Managers::change(['email' => $email])
+            ->matching(['managerUUID' => $managerUUID])
+            ->asQuery(returning: '"managerUUID", "email"')
+            ->asRow();
+        // ['managerUUID' => '1000…0001', 'email' => 'ada@example.test']
+
+        // other columns for a read, then the builder's commit()
+        $firstTwo = Projects::fetch()
+            ->asQuery(['code'])
+            ->commit(stopAfter: 2);
+        // [['code' => 'ALPHA'], ['code' => 'BETA']]
+    ul
+      li <code>asValue()</code> takes a column name or a position. Concealed columns are removed before the value is picked, so a position can point at a different column than the SQL suggests. Prefer the name.
+      li <code>asQuery()</code> returns the f4php/db query builder. Its <code>$columns</code> and <code>$returning</code> arguments apply to this statement only. Use <code>null</code> to keep a value as declared.
+      li The builder ends with the same <code>asTable()</code>, <code>asRow()</code> and <code>asValue()</code>, and with <code>commit()</code>, which returns all result rows. A Relentity statement has <code>execute()</code> instead.
+      li <code>commit(stopAfter: 2)</code> stops reading after two rows. The SQL still has <code>LIMIT 100</code>, so the database selects up to 100 rows. Use <code>limitedTo()</code> when the database should return fewer rows.
+    p <code>asRow()</code> works the same way: it reads only the first row of the result, but leaves the SQL unchanged. Add <code>limitedTo(1)</code> when many rows can match.
+
+block references
+  li
+    a(href="https://github.com/f4php/relentity#quick-start") Quick start
+  li
+    a(href="https://github.com/f4php/relentity#ending-a-statement") Ending a statement
+  li
+    a(href="https://github.com/f4php/relentity#adding-or-changing-a-row") Adding or changing a row
+  li
+    a(href="https://github.com/f4php/relentity#concealing-columns") Concealing columns

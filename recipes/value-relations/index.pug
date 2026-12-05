@@ -1,0 +1,154 @@
+extends /templates/layouts/recipe.pug
+
+block vars
+  -
+    var sections = [
+      {"id": "basic", "level": "Basic", "title": "Count related rows"},
+      {"id": "advanced", "level": "Advanced", "title": "Filter, change the aggregate, or go through a link table"},
+      {"id": "sophisticated", "level": "Sophisticated", "title": "Aggregate with a subquery from another entity"},
+    ]
+
+block prerequisites
+  | Use PostgreSQL and <code>composer require f4php/relentity</code>. <code>Projects</code> maps to <code>project</code>, sorted by <code>code</code>, <code>Tasks</code> to <code>task</code>, and <code>Managers</code> to <code>manager</code>. <a href="../../examples/projects.sql" download>Example schema and data</a>.
+
+block content
+  +section("basic")
+    p <code>Value::of()</code> adds one value to each row, computed by an aggregate over the related rows. Without a condition, it compares the source's primary key on both sides, as <code>Many</code> does.
+    +code("Projects.php · PHP")
+      :esc
+        use F4\Relentity\AbstractRelentity;
+        use F4\Relentity\Relation\{RelationInterface, Value};
+
+        class Projects extends AbstractRelentity
+        {
+            public const string TABLE_NAME = 'project';
+            public const string PRIMARY_KEY = 'projectUUID';
+            public const array DEFAULT_ORDER = ['code' => 'asc'];
+            public const array RELATIONS = [
+                // project.projectUUID = task.projectUUID
+                'taskCount' => static function (): RelationInterface {
+                    return Value::of(Tasks::count());
+                },
+            ];
+        }
+
+        $projects = Projects::fetch(['code'])->with('taskCount')->asTable();
+        // [['code' => 'ALPHA', 'taskCount' => 3],
+        //  ['code' => 'BETA', 'taskCount' => 0],
+        //  ['code' => 'GAMMA', 'taskCount' => 1]]
+    p The count is a subquery for each project, so it never adds rows. A project without tasks gets <code>0</code>, not <code>null</code>.
+  +section("advanced")
+    p The target is an <code>aggregate()</code> statement with exactly one column. <code>matching()</code> narrows the rows it aggregates, <code>aggregate()</code> takes any aggregate expression, and <code>via()</code> counts through a link table.
+    +code("Projects.php · more values")
+      :esc
+        use F4\Relentity\AbstractRelentity;
+        use F4\Relentity\Relation\{RelationInterface, Value};
+
+        class Projects extends AbstractRelentity
+        {
+            public const string TABLE_NAME = 'project';
+            public const string PRIMARY_KEY = 'projectUUID';
+            public const array DEFAULT_ORDER = ['code' => 'asc'];
+            public const array RELATIONS = [
+                // open tasks only
+                'openTaskCount' => static function (): RelationInterface {
+                    return Value::of(Tasks::count()->matching(['completed' => false]));
+                },
+                // another aggregate function
+                'lastActivity' => static function (): RelationInterface {
+                    return Value::of(
+                Tasks::aggregate('max("createdAt") AS "lastActivity"'),
+            );
+                },
+                // project.projectUUID = project_member.projectUUID
+                //   AND project_member.managerUUID = manager.managerUUID
+                'memberCount' => static function (): RelationInterface {
+                    return Value::of(Managers::count())->via('project_member');
+                },
+            ];
+        }
+    +code("Result · PHP")
+      :esc
+        Projects::fetch(['code'])
+            ->with('openTaskCount', 'lastActivity', 'memberCount')
+            ->asTable();
+        // [['code' => 'ALPHA', 'openTaskCount' => 2,
+        //   'lastActivity' => '2026-01-03 09:00:00+00', 'memberCount' => 2],
+        //  ['code' => 'BETA', 'openTaskCount' => 0,
+        //   'lastActivity' => null, 'memberCount' => 0],
+        //  ['code' => 'GAMMA', 'openTaskCount' => 0,
+        //   'lastActivity' => '2026-01-01 09:00:00+00', 'memberCount' => 1]]
+    ul
+      li Name every expression with <code>AS</code>. A <code>Value</code> target must return one column and at most one row, or PostgreSQL rejects the query.
+      li <code>count()</code> returns <code>0</code> without related rows, while <code>max()</code>, <code>sum()</code> and most other aggregates return <code>null</code>. Wrap them in <code>COALESCE()</code> when a number is expected.
+      li A <code>Value</code> keeps the column type, unlike <code>One</code> and <code>Many</code>, which pass through JSON. The timestamp arrives as PostgreSQL formats it, and a <code>numeric</code> sum as an exact string.
+  +section("sophisticated")
+    p The share of a project's open tasks that are blocked by another open task. The aggregate counts with a <code>FILTER</code> clause, and the blocked tasks come from a subquery built by another entity, <code>Dependencies</code>, which itself embeds a <code>Tasks</code> statement.
+    +code("Dependencies.php · the subquery")
+      :esc
+        class Dependencies extends AbstractRelentity
+        {
+            public const string TABLE_NAME = 'task_dependency';
+            public const array PRIMARY_KEY = ['taskUUID', 'blockedByUUID'];
+
+            // tasks that wait for an unfinished task
+            public static function waitingOnOpenTasks(): static
+            {
+                return static::fetch(['taskUUID'])
+                    ->matching([
+                        '"blockedByUUID" IN ({#::#})' => Tasks::fetch(['taskUUID'])
+                            ->matching(['completed' => false])
+                            ->unlimited()
+                            ->asQuery(),
+                    ])
+                    ->unlimited();
+            }
+        }
+    +code("Projects.php · the relation")
+      :esc
+        use F4\Relentity\AbstractRelentity;
+        use F4\DB\Fragment;
+        use F4\Relentity\Relation\{RelationInterface, Value};
+
+        class Projects extends AbstractRelentity
+        {
+            public const string TABLE_NAME = 'project';
+            public const string PRIMARY_KEY = 'projectUUID';
+            public const array DEFAULT_ORDER = ['code' => 'asc'];
+            public const array RELATIONS = [
+                'blockedPercent' => static function (): RelationInterface {
+                    return Value::of(
+                        Tasks::aggregate([
+                            new Fragment(
+                                'round(100.0 * count(*)'
+                                    . ' FILTER (WHERE "task"."taskUUID" IN ({#::#}))'
+                                    . ' / NULLIF(count(*), 0)) AS "blockedPercent"',
+                                [Dependencies::waitingOnOpenTasks()->asQuery()],
+                            ),
+                        ])->matching(['completed' => false]),
+                    );
+                },
+            ];
+        }
+    +code("Result · PHP")
+      :esc
+        Projects::fetch(['code'])->with('blockedPercent')->asTable();
+        // [['code' => 'ALPHA', 'blockedPercent' => '50'],
+        //  ['code' => 'BETA', 'blockedPercent' => null],
+        //  ['code' => 'GAMMA', 'blockedPercent' => null]]
+    ul
+      li <code>asQuery()</code> turns each statement into a builder, and <code>{#::#}</code> embeds it with its parameters. The relation is still one SQL statement, with both <code>false</code> values bound as <code>$1</code> and <code>$2</code>.
+      li <code>unlimited()</code> on both subqueries matters. Without it, <code>DEFAULT_LIMIT</code> would cut each <code>IN</code> list at 100 rows, and the share would be silently wrong.
+      li <code>"task"."taskUUID"</code> is qualified, because the subqueries select a <code>taskUUID</code> of their own.
+      li <code>NULLIF()</code> turns a project without open tasks into <code>null</code> instead of a division by zero. <code>round()</code> of a <code>numeric</code> arrives as an exact string.
+    p ALPHA has two open tasks. Review waits for Open, which isn't finished, so half of them are blocked.
+
+block references
+  li
+    a(href="https://github.com/f4php/relentity#aggregates") Aggregates
+  li
+    a(href="https://github.com/f4php/relentity#values-of-related-rows") Values of related rows
+  li
+    a(href="https://github.com/f4php/relentity#link-tables") Link tables
+  li
+    a(href="https://github.com/f4php/relentity#filtering-and-sorting-by-a-relation") Filtering and sorting by a relation
