@@ -129,7 +129,7 @@ block content
     ul
       li <code>Source::column()</code> refers to the manager whose colleagues are listed, in the condition and inside the subquery. The target is <code>"manager"</code>, the same table as the source, and the two don't clash.
       li <code>IN</code> with a subquery returns each colleague once, even when two managers share several projects. A join would repeat them.
-      li The subquery is an f4php/db builder, so the relation keeps no SQL string of its own.
+      li The subquery is an f4php/db builder, so the relation needs no manually assembled SQL statement.
       li The target still applies its own defaults, so colleagues come sorted by name.
 
 block references

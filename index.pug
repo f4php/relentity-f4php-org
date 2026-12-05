@@ -80,7 +80,8 @@ block main
       div
         span.eyebrow Philosophy
         h2#why-title PHP is a translator
-        p No phase needs the rows as objects. An ORM adds that step anyway, and rebuilds relations in PHP as object graphs and lazy loaders. Yet the database is the part of the stack built for relations. That’s what makes it a <em>relational</em> database.
+        p In a data-centric web application, no phase needs the rows as objects. Retrieving related data and mapping it into persistent domain objects are two separate concerns. An ORM ties them together, and rebuilds relations in PHP as object graphs and lazy loaders, though the database is the part of the stack built for relations. That’s what makes it a <em>relational</em> database.
+        p Relentity handles the first concern without imposing the second.
       ol.pipeline
         li
           b Parse the request
@@ -139,7 +140,7 @@ block main
           span.eyebrow Examples
           h2#examples-title The same requests in Relentity, Laravel and Symfony
           p Three tasks, written the way each library’s own documentation would write them. Snippets use Laravel 12 and Symfony 7.4 with Doctrine ORM, leave out imports and getters, and run against the <a href="examples/projects.sql" download>example schema</a>.
-          p.examples-note <strong>No raw SQL queries anywhere in Relentity.</strong> Subqueries are f4php/db builders, and every value travels as a bound parameter, however complex the relation.
+          p.examples-note <strong>No manually assembled SQL statements in Relentity.</strong> Conditions and expressions are short SQL fragments, but subqueries are f4php/db builders, and every value travels as a bound parameter, however complex the relation.
         +area("join")
           p A project links to its manager through <code>project.managerUUID</code>. One page needs the plain project list, another needs each project with its manager’s name, and a third lists each manager with all their projects.
           .compare-grid
@@ -510,8 +511,8 @@ block main
             +col("Symfony")
               +code("Project.php · repository", "Symfony")
                 :esc
-                  // Associations carry no conditions: filter in a getter,
-                  // which runs one query per project.
+                  // Conventional: associations carry no conditions,
+                  // so a getter filters one, a query per project.
                   public function getNextTask(): ?Task
                   {
                       $criteria = Criteria::create()
@@ -525,8 +526,27 @@ block main
                       return $this->tasks->matching($criteria)->first() ?: null;
                   }
 
-                  // ProjectRepository: native SQL, keyed by project,
-                  // merged into the entities by hand.
+                  // Optimized: ProjectRepository runs every rule as
+                  // native SQL for the whole page, keyed by project
+                  // and merged into the entities by hand.
+                  public function nextTasks(array $ids): array
+                  {
+                      return $this->getEntityManager()->getConnection()
+                          ->fetchAllAssociativeIndexed(
+                              'SELECT DISTINCT ON (t."projectUUID")
+                                   t."projectUUID", t.title, t."createdAt"
+                               FROM task t
+                               JOIN project p
+                                 ON p."projectUUID" = t."projectUUID"
+                               WHERE NOT t.completed
+                                 AND (t."isPublic" OR NOT p."isPublic")
+                                 AND t."projectUUID" IN (?)
+                               ORDER BY t."projectUUID",
+                                   t."createdAt", t."taskUUID"',
+                              [$ids], [ArrayParameterType::STRING],
+                          );
+                  }
+
                   public function sharingMembers(array $ids): array
                   {
                       return $this->getEntityManager()->getConnection()
@@ -561,8 +581,8 @@ block main
                               [$ids], [ArrayParameterType::STRING],
                           );
                   }
-              p.compare-note Doctrine associations follow foreign keys and carry no conditions. The first rule becomes a lazy getter, and the other two become native SQL in the repository, merged with the entities by hand. <span class="query-count"><b>SQL queries</b> for 20 projects with all three: 23: projects, one <code>getNextTask()</code> per project, and two repository queries.</span>
-          p.compare-verdict <strong>Relentity.</strong> Each rule stays a relation, declared next to the others, whatever SQL it takes. In Laravel and Doctrine, the same three rules turn into accessors, scopes, getters and native queries, each loaded its own way. For a page of 20 projects, that’s 1 query in Relentity, 4 in Laravel and 23 in Doctrine.
+              p.compare-note Doctrine associations follow foreign keys and carry no conditions. Conventionally, the first rule becomes a getter that filters the association with criteria, and the other two become native SQL in the repository. Optimized, the first rule moves into native SQL as well, so no rule is an association anymore. <span class="query-count"><b>SQL queries</b> for 20 projects with all three: 23 conventional, with one <code>getNextTask()</code> per project; 4 optimized: the projects and three repository queries.</span>
+          p.compare-verdict <strong>Relentity.</strong> Laravel and Doctrine can both run these rules efficiently: 4 queries for a page of 20 projects, against 23 for Doctrine’s conventional getter. What they give up is a uniform way to declare relations. Laravel splits the rules into relations, an accessor and a scope, and optimized Doctrine turns all three into native SQL, merged with the entities by hand. In Relentity, each rule stays a relation, declared next to the others, whatever SQL it takes, and the page is 1 query.
     section.recipe-band#recipes(aria-labelledby="recipes-title")
       .wrap.catalog
         nav.contents(aria-label="Recipe index")

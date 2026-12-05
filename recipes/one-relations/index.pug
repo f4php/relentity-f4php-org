@@ -148,7 +148,7 @@ block content
     ul
       li <code>Source::column()</code> is a fragment, so it goes through a <code>{#::#}</code> placeholder. <code>{#}</code> would bind it as a value.
       li Qualify every column of the condition. An unqualified name binds to whichever table in scope has it.
-      li The subquery is an f4php/db builder with no SQL string to maintain, and <code>Source::column()</code> works inside it at any depth.
+      li The subquery is an f4php/db builder, not a manually assembled SQL statement, and <code>Source::column()</code> works inside it at any depth.
       li <code>sortedBy()</code> on the target decides which member wins when a project has several. With a manager, only one row matches.
     p GAMMA has no manager, and Grace is its only member, so she is the contact. BETA has neither, so its contact is <code>null</code>.
 
