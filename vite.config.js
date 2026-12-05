@@ -132,7 +132,7 @@ export default defineConfig({
             '> Relentity is a PHP library for PostgreSQL, built on the f4php/db query builder. It is not an ORM: results are plain arrays. An entity class declares its table and how it links to other tables; each query names the relations it needs with with(), and the whole result, related rows included, is one SQL statement built from LATERAL joins and jsonb. Each recipe below is plain Markdown with Basic to Sophisticated examples, built from the same source as its HTML page.',
             'Source code: https://github.com/f4php/relentity (reference README), https://github.com/f4php/db',
             ...sections,
-            `## Optional\n\n- [Relentity overview](${siteUrl}): the philosophy, and three tasks in Relentity, Laravel and Symfony side by side, as HTML\n- [f4php recipes](https://f4php.org/llms.txt): recipes for the F4 framework, f4php/db and Relentity within an F4 app`,
+            `## Optional\n\n- [Relentity overview](${siteUrl}): the philosophy, three tasks in Relentity, Laravel and Symfony side by side, what Relentity deliberately doesn’t do, and a FAQ, as HTML\n- [f4php recipes](https://f4php.org/llms.txt): recipes for the F4 framework, f4php/db and Relentity within an F4 app`,
           ].join('\n\n') + '\n',
         });
       },
