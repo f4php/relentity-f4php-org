@@ -315,7 +315,10 @@ pre code { font: .88rem/1.64 var(--mono); }
 @media (max-width: 40rem) {
   .wrap { width: calc(100% - 2rem); }
   .header-inner { min-height: 0; grid-template-columns: 1fr auto; gap: 0 1rem; padding-top: .62rem; }
-  .top-nav { grid-row: 2; grid-column: 1 / -1; min-height: 2.65rem; gap: 1.38rem; }
+  .top-nav { grid-row: 2; grid-column: 1 / -1; min-height: 2.65rem; flex-wrap: wrap; gap: 0 1.2rem; }
+  .top-nav a { min-height: 2.65rem; }
+  .footer-inner { flex-wrap: wrap; row-gap: .5rem; }
+  .footer-inner nav { flex-wrap: wrap; gap: .35rem 1rem; }
   .hero { padding-block: 2.45rem; }
   .hero h1 { margin-block: .8rem 1rem; }
   .hero h1 em { font-size: clamp(2.85rem, 13.4vw, 4.85rem); }
