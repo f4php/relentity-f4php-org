@@ -394,7 +394,9 @@ block main
                       ->join('project as p',
                           'p.projectUUID', '=', 'theirs.projectUUID')
                       ->whereIn('ours.projectUUID', $ids)
-                      ->get(['ours.projectUUID as source', 'p.code'])
+                      ->distinct()
+                      ->get(['ours.projectUUID as source',
+                          'p.projectUUID', 'p.code'])
                       ->groupBy('source');
               }
 
@@ -457,7 +459,8 @@ block main
               {
                   return $this->getEntityManager()->getConnection()
                       ->fetchAllAssociative(
-                          'SELECT ours."projectUUID" AS source, p.code
+                          'SELECT DISTINCT ours."projectUUID" AS source,
+                               p."projectUUID", p.code
                            FROM project_member ours
                            JOIN project_member theirs
                              ON theirs."managerUUID" = ours."managerUUID"
@@ -500,7 +503,7 @@ block main
                       Projects $projects,
                   ): RelationInterface {
                       return Many::of($projects->visible(
-                          Tasks::fetch(['title'])));
+                          Tasks::fetch(['title'])->unlimited()));
                   },
                   'taskCount' => static function (
                       Projects $projects,
@@ -530,7 +533,7 @@ block main
                   ->with('tasks', 'taskCount')
                   ->includingPrivateTasks($isStaff)
                   ->asTable();
-          p.compare-note Every relation closure receives the statement it belongs to, here the <code>Projects</code> instance, so both relations read the same property through one private method. The setting lives on this statement only: a plain <code>with('tasks')</code> elsewhere returns public tasks, the safe default, and other statements in the request don’t change. <span class="query-count"><b>SQL queries:</b> 1, guest or staff.</span>
+          p.compare-note Every relation closure receives the statement it belongs to, here the <code>Projects</code> instance, so both relations read the same property through one private method. <code>unlimited()</code> lifts the default 100-row limit, so the list always matches the count. The setting lives on this statement only: a plain <code>with('tasks')</code> elsewhere returns public tasks, the safe default, and other statements in the request don’t change. <span class="query-count"><b>SQL queries:</b> 1, guest or staff.</span>
         +col("Laravel")
           +code("Project.php · a scope", "Laravel")
             :esc
