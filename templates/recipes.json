@@ -7,6 +7,13 @@
     "keywords": "entity class TABLE_NAME PRIMARY_KEY DEFAULT_ORDER DEFAULT_LIMIT DEFAULT_CONCEALING helper method matching chain search filter selecting revealing limitedTo sign in password"
   },
   {
+    "slug": "with-relations",
+    "title": "Include related rows on demand with with()",
+    "topic": "Relations",
+    "description": "Declare relations once and include them per query, make one the default, pass a customized entity to with() as a callable, then shape a relation from the source statement.",
+    "keywords": "with without on demand eager load include join relation alias DEFAULT_RELATIONS RELATIONS callable closure arrow function first-class callable customize target helper per query One::of Many::of source statement parent property private(set) visibility"
+  },
+  {
     "slug": "tail-methods",
     "title": "End a statement with the right tail method",
     "topic": "Statements",

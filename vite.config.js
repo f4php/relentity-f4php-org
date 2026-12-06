@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vue from '@vitejs/plugin-vue';
-import { recipeMarkdown } from './scripts/markdown.js';
+import { apiMarkdown, recipeMarkdown } from './scripts/markdown.js';
 import pug from 'pug';
 import { defineConfig } from 'vite';
 
@@ -119,6 +119,12 @@ export default defineConfig({
             source: recipeMarkdown(bundle[page].source, { pageUrl: pageUrl(page), title: recipe.title, topic: recipe.topic }),
           });
         }
+        if (!bundle['index.html']) throw new Error('index.html was not built');
+        this.emitFile({
+          type: 'asset',
+          fileName: 'api.md',
+          source: apiMarkdown(bundle['index.html'].source, { pageUrl: siteUrl, title: 'Relentity API reference' }),
+        });
         const topics = [...new Set(recipes.map(recipe => recipe.topic))];
         const sections = topics.map(name => `## ${name}\n\n` + recipes
           .filter(recipe => recipe.topic === name)
@@ -131,6 +137,7 @@ export default defineConfig({
             '# Relentity',
             '> Relentity is a PHP library for PostgreSQL, built on the f4php/db query builder. It is not an ORM: results are plain arrays. An entity class declares its table and how it links to other tables; each query names the relations it needs with with(), and the whole result, related rows included, is one SQL statement built from LATERAL joins and jsonb. Each recipe below is plain Markdown with Basic to Sophisticated examples, built from the same source as its HTML page.',
             'Source code: https://github.com/f4php/relentity (reference README), https://github.com/f4php/db',
+            `## API reference\n\n- [Relentity API reference](${siteUrl}api.md): every method and constant of Relentity, with what it does`,
             ...sections,
             `## Optional\n\n- [Relentity overview](${siteUrl}): the philosophy, three tasks in Relentity, Laravel and Symfony side by side, what Relentity deliberately doesn’t do, and a FAQ, as HTML\n- [DB recipes](https://db.f4php.org/llms.txt): the f4php/db query builder that Relentity is built on, with its placeholders and subqueries\n- [f4php recipes](https://f4php.org/llms.txt): recipes for the F4 framework, f4php/db and Relentity within an F4 app`,
           ].join('\n\n') + '\n',

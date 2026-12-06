@@ -452,6 +452,15 @@ block main
             +col("Relentity")
               +code("Projects.php · relations", "Relentity")
                 :esc
+                  use F4\DB;
+                  use F4\DB\Fragment;
+                  use F4\DB\AnyConditionCollection as any;
+                  use F4\DB\ConditionCollection as all;
+                  use F4\DB\OnConditionCollection as matching;
+                  use F4\Relentity\Relation\{Many, One, RelationInterface,
+                      Source, Value};
+
+                  // in class Projects
                   public const array RELATIONS = [
                       // a condition that reads the project row
                       'nextTask' => static function (): RelationInterface {
@@ -483,7 +492,7 @@ block main
                                       => DB::select('theirs.projectUUID')
                                       ->from('project_member ours')
                                       ->join('project_member theirs')
-                                      ->on(on::of('theirs.managerUUID',
+                                      ->on(matching::of('theirs.managerUUID',
                                           'ours.managerUUID'))
                                       ->where([
                                           '"ours"."projectUUID" = {#::#}'
@@ -499,7 +508,7 @@ block main
                           $blocked = DB::select('1')
                               ->from('task_dependency d')
                               ->join('task b')
-                              ->on(on::of('b.taskUUID', 'd.blockedByUUID'))
+                              ->on(matching::of('b.taskUUID', 'd.blockedByUUID'))
                               ->where([
                                   '"d"."taskUUID" = "task"."taskUUID"',
                                   'b.completed' => false,

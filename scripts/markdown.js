@@ -66,3 +66,13 @@ export function recipeMarkdown(html, { pageUrl, title, topic }) {
   if (heading !== `# ${title}`) throw new Error(`${pageUrl} article starts with "${heading}"`);
   return `${heading}\n\nTopic: ${topic} · HTML: ${pageUrl}\n${rest.join('\n').trimEnd()}\n`;
 }
+
+// The Markdown of the homepage's API reference: the #api section, under its own title.
+export function apiMarkdown(html, { pageUrl, title }) {
+  const section = html.match(/<section class="wrap api" id="api"[^>]*>([\s\S]*?)<section class="wrap lower-section" id="get-started"/)?.[1];
+  if (!section) throw new Error(`${pageUrl} has no API reference to convert`);
+  const turndown = converter(pageUrl);
+  turndown.remove(node => node.classList?.contains('eyebrow'));
+  const body = turndown.turndown(section.replace(/<\/section>\s*$/, '')).replace(/\n{3,}/g, '\n\n');
+  return `# ${title}\n\nHTML: ${pageUrl}#api\n\n${body.trim()}\n`;
+}

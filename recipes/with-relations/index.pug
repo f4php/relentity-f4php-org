@@ -1,0 +1,244 @@
+extends /templates/layouts/recipe.pug
+
+block vars
+  -
+    var sections = [
+      {"id": "basic", "level": "Basic", "title": "Declare relations once, include them per query"},
+      {"id": "advanced", "level": "Advanced", "title": "Include a relation by default, or change it for one query"},
+      {"id": "sophisticated", "level": "Sophisticated", "title": "Pass a customized entity to with() as a callable"},
+      {"id": "extreme", "level": "Extreme", "title": "Shape a relation from the source statement"},
+    ]
+
+block prerequisites
+  | Use PostgreSQL and <code>composer require f4php/relentity</code>. The examples query the <code>project</code>, <code>manager</code> and <code>task</code> tables. <a href="../../examples/projects.sql" download>Example schema and data</a>.
+
+block content
+  +section("basic")
+    p An entity declares its relations in <code>RELATIONS</code>, each under an alias, and none of them is joined until a query asks for it. <code>with()</code> names the relations a query needs, and each one adds a key of that name to every row.
+    +code("Projects.php · PHP")
+      :esc
+        use F4\Relentity\AbstractRelentity;
+        use F4\Relentity\Relation\{Many, One, RelationInterface};
+
+        class Projects extends AbstractRelentity
+        {
+            public const string TABLE_NAME = 'project';
+            public const string PRIMARY_KEY = 'projectUUID';
+            public const array DEFAULT_ORDER = ['code' => 'asc'];
+            public const array RELATIONS = [
+                // project.managerUUID = manager.managerUUID
+                'manager' => static function (): RelationInterface {
+                    return One::of(Managers::fetch(['name']));
+                },
+                // project.projectUUID = task.projectUUID
+                'tasks' => static function (): RelationInterface {
+                    return Many::of(Tasks::fetch(['title']));
+                },
+            ];
+        }
+    +code("Include them on demand · PHP")
+      :esc
+        Projects::fetch(['code'])->asTable();
+        // [['code' => 'ALPHA'], ['code' => 'BETA'], ['code' => 'GAMMA']]
+
+        Projects::fetch(['code'])->with('manager')->asTable();
+        // [['code' => 'ALPHA', 'manager' => ['name' => 'Ada']],
+        //  ['code' => 'BETA', 'manager' => null],
+        //  ['code' => 'GAMMA', 'manager' => null]]
+
+        Projects::fetch(['code'])->with('manager', 'tasks')->asTable();
+        // [['code' => 'ALPHA', 'manager' => ['name' => 'Ada'],
+        //   'tasks' => [['title' => 'Open'], ['title' => 'Private'], ['title' => 'Review']]],
+        //  ['code' => 'BETA', 'manager' => null, 'tasks' => null],
+        //  ['code' => 'GAMMA', 'manager' => null, 'tasks' => [['title' => 'Hidden project']]]]
+    ul
+      li Without <code>with()</code>, the statement is plain: <code>SELECT "code" FROM "project" ORDER BY "code" ASC LIMIT 100</code>. A declared relation costs nothing until a query includes it.
+      li Each included relation becomes a <code>LEFT JOIN LATERAL</code> in the same statement, so the query stays one round trip, and three projects stay three rows.
+      li A misspelled alias throws an <code>InvalidArgumentException</code> as soon as <code>with()</code> is called.
+  +section("advanced")
+    p <code>DEFAULT_RELATIONS</code> lists the relations every <code>fetch()</code> includes, and <code>without()</code> leaves them out of one query. <code>with()</code> also takes an array: a plain value names a declared relation, and an <code>'alias' => callable</code> pair defines one for this query only, replacing a declared relation of the same alias.
+    +code("Projects.php · a default relation")
+      :esc
+        class Projects extends AbstractRelentity
+        {
+            // ... TABLE_NAME, PRIMARY_KEY, DEFAULT_ORDER and RELATIONS as above
+            public const array DEFAULT_RELATIONS = ['manager'];
+        }
+    +code("Choose per query · PHP")
+      :esc
+        use F4\Relentity\Relation\Many;
+
+        Projects::fetch(['code'])->asTable();
+        // [['code' => 'ALPHA', 'manager' => ['name' => 'Ada']], ...]
+
+        Projects::fetch(['code'])->without('manager')->asTable();
+        // [['code' => 'ALPHA'], ['code' => 'BETA'], ['code' => 'GAMMA']]
+
+        // the declared tasks, replaced by the open ones for this query only
+        Projects::fetch(['code'])
+            ->with([
+                'tasks' => fn () => Many::of(
+                    Tasks::fetch(['title'])->matching(['completed' => false]),
+                ),
+            ])
+            ->asTable();
+        // [['code' => 'ALPHA', 'manager' => ['name' => 'Ada'],
+        //   'tasks' => [['title' => 'Open'], ['title' => 'Review']]],
+        //  ['code' => 'BETA', 'manager' => null, 'tasks' => null],
+        //  ['code' => 'GAMMA', 'manager' => null, 'tasks' => null]]
+    ul
+      li Arrow functions are allowed in <code>with()</code>. In <code>RELATIONS</code>, a constant, PHP needs <code>static function</code> or a first-class callable.
+      li A relation without rows gives <code>null</code>, not an empty list. Iterate over <code>$project['tasks'] ?? []</code>.
+      li Entries apply in order, so a later entry for the same alias wins.
+  +section("sophisticated")
+    p The callable can return a relation to any customized statement of the target: its own helpers, columns, ordering and limit. A static method of the target that returns a relation is passed as a first-class callable, and a helper of the source can wrap <code>with()</code> to take parameters.
+    +code("Tasks.php · a customized target")
+      :esc
+        use F4\Relentity\AbstractRelentity;
+        use F4\Relentity\Relation\{One, RelationInterface};
+
+        class Tasks extends AbstractRelentity
+        {
+            public const string TABLE_NAME = 'task';
+            public const string PRIMARY_KEY = 'taskUUID';
+            public const array DEFAULT_ORDER = ['createdAt' => 'asc'];
+
+            public function open(): static
+            {
+                return $this->matching(['completed' => false]);
+            }
+
+            // the newest task of a project: task.projectUUID = project.projectUUID
+            public static function latestOfProject(): RelationInterface
+            {
+                return One::of(
+                    static::fetch(['title', 'createdAt'])->sortedBy(['createdAt' => 'desc']),
+                    'projectUUID',
+                );
+            }
+        }
+    +code("Callables in with() · PHP")
+      :esc
+        use F4\Relentity\Relation\Many;
+
+        $projects = Projects::fetch(['code'])
+            ->matching(['enabled' => true])
+            ->with([
+                'manager',
+                'openTasks' => fn () => Many::of(Tasks::fetch(['title'])->open()->unlimited()),
+                'latestTask' => Tasks::latestOfProject(...),
+            ])
+            ->asTable();
+        // [['code' => 'ALPHA', 'manager' => ['name' => 'Ada'],
+        //   'openTasks' => [['title' => 'Open'], ['title' => 'Review']],
+        //   'latestTask' => ['title' => 'Review', 'createdAt' => '2026-01-03T09:00:00+00:00']],
+        //  ['code' => 'GAMMA', 'manager' => null, 'openTasks' => null,
+        //   'latestTask' => ['title' => 'Hidden project', 'createdAt' => '2026-01-01T09:00:00+00:00']]]
+    ul
+      li <code>openTasks</code> and <code>latestTask</code> aren't declared in <code>RELATIONS</code>. They exist for this query only, next to the declared <code>manager</code>.
+      li <code>One::of()</code> with a <code>fetch()</code> target compares the target's primary key by default, here <code>taskUUID</code>, which the project doesn't have. <code>'projectUUID'</code> names the column of both sides instead. The target's <code>sortedBy()</code> decides which task is the first, and so the latest.
+      li Related rows come back as JSON, so <code>createdAt</code> is an ISO 8601 string, not the format PostgreSQL returns for a column fetched directly.
+    +code("Projects.php · a helper with a parameter")
+      :esc
+        use F4\Relentity\Relation\Many;
+
+        class Projects extends AbstractRelentity
+        {
+            // ...
+            public function withTasksSince(string $since): static
+            {
+                return $this->with([
+                    'recentTasks' => fn () => Many::of(
+                        Tasks::fetch(['title'])->matching(['"createdAt" >= {#}' => $since]),
+                    ),
+                ]);
+            }
+        }
+
+        Projects::fetch(['code'])->withTasksSince('2026-01-02')->asTable();
+        // [['code' => 'ALPHA', 'recentTasks' => [['title' => 'Private'], ['title' => 'Review']]],
+        //  ['code' => 'BETA', 'recentTasks' => null],
+        //  ['code' => 'GAMMA', 'recentTasks' => null]]
+    p The arrow function captures <code>$since</code>, and <code>{#}</code> binds it as a parameter. The helper chains with <code>with()</code>, <code>matching()</code> and the other methods in any order, because the callable runs only when the statement is built. To use a property of the source statement instead of a captured value, take the source as the callable's argument, as <a href="https://github.com/f4php/relentity#relations-that-depend-on-the-source">Relations that depend on the source</a> shows.
+
+  +section("extreme")
+    p Every relation callable, declared in <code>RELATIONS</code> or passed to <code>with()</code>, receives the source statement as its argument: the <code>Projects</code> instance that the query started from. A helper can set a property on it, and the relation reads that property, so one declared relation serves different callers. Here, private tasks are hidden unless the query asks for them.
+    +code("Projects.php · a relation that reads its source")
+      :esc
+        use F4\Relentity\AbstractRelentity;
+        use F4\Relentity\Relation\{Many, RelationInterface};
+
+        class Projects extends AbstractRelentity
+        {
+            public const string TABLE_NAME = 'project';
+            public const string PRIMARY_KEY = 'projectUUID';
+            public const array DEFAULT_ORDER = ['code' => 'asc'];
+            public const array RELATIONS = [
+                // public tasks, or all of them after includingPrivateTasks()
+                'tasks' => static function (Projects $projects): RelationInterface {
+                    $tasks = Tasks::fetch(['title', 'isPublic']);
+                    if (!$projects->showsPrivateTasks) {
+                        $tasks->matching(['isPublic' => true]);
+                    }
+                    return Many::of($tasks);
+                },
+            ];
+
+            public private(set) bool $showsPrivateTasks = false;
+
+            public function includingPrivateTasks(): static
+            {
+                $this->showsPrivateTasks = true;
+                return $this;
+            }
+        }
+    +code("One relation, two callers · PHP")
+      :esc
+        Projects::fetch(['code'])->matching(['code' => 'ALPHA'])->with('tasks')->asTable();
+        // [['code' => 'ALPHA', 'tasks' => [
+        //     ['title' => 'Open', 'isPublic' => true],
+        //     ['title' => 'Review', 'isPublic' => true]]]]
+
+        Projects::fetch(['code'])
+            ->matching(['code' => 'ALPHA'])
+            ->with('tasks')
+            ->includingPrivateTasks()
+            ->asTable();
+        // [['code' => 'ALPHA', 'tasks' => [
+        //     ['title' => 'Open', 'isPublic' => true],
+        //     ['title' => 'Private', 'isPublic' => false],
+        //     ['title' => 'Review', 'isPublic' => true]]]]
+    p A callable passed to <code>with()</code> takes the same argument, so a relation defined for one query follows the same setting:
+    +code("A per-query relation that reads its source · PHP")
+      :esc
+        use F4\Relentity\Relation\Value;
+
+        $visibleTaskCount = fn (Projects $projects) => Value::of(
+            Tasks::count()->matching($projects->showsPrivateTasks ? [] : ['isPublic' => true]),
+        );
+
+        Projects::fetch(['code'])->with(['taskCount' => $visibleTaskCount])->asTable();
+        // [['code' => 'ALPHA', 'taskCount' => 2],
+        //  ['code' => 'BETA', 'taskCount' => 0],
+        //  ['code' => 'GAMMA', 'taskCount' => 1]]
+
+        Projects::fetch(['code'])
+            ->with(['taskCount' => $visibleTaskCount])
+            ->includingPrivateTasks()
+            ->asTable();
+        // [['code' => 'ALPHA', 'taskCount' => 3], ...]
+    ul
+      li The callable runs when the statement is built, by <code>asQuery()</code> or the tail, so <code>includingPrivateTasks()</code> works before or after <code>with()</code>. A cloned statement keeps the property.
+      li <code>public private(set)</code> lets the relation read the setting, while only the entity's own helper can change it.
+      li A callable may run more than once while a statement is built, so it should only read the source, never change it.
+      li The source statement is the same for every row, so its properties apply to all rows alike. To compare with each project's own columns, use <code>Source::column()</code> in a condition, as in <a href="../many-relations/">Link lists of related rows with Many::of()</a>.
+
+block references
+  li
+    a(href="https://github.com/f4php/relentity#declaring-relations") Declaring relations
+  li
+    a(href="https://github.com/f4php/relentity#choosing-relations-per-query") Choosing relations per query
+  li
+    a(href="https://github.com/f4php/relentity#customizing-the-target") Customizing the target
+  li
+    a(href="https://github.com/f4php/relentity#relations-that-depend-on-the-source") Relations that depend on the source
