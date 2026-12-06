@@ -136,7 +136,7 @@ export default defineConfig({
           fileName: 'llms.txt',
           source: [
             '# Relentity',
-            '> Relentity is a PHP library for PostgreSQL, built on the f4php/db query builder. It is not an ORM: results are plain arrays. An entity class declares its table and how it links to other tables; each query names the relations it needs with with(), and the whole result, related rows included, is one SQL statement built from LATERAL joins and jsonb. Each recipe below is plain Markdown with Basic to Sophisticated examples, built from the same source as its HTML page.',
+            '> Relentity is a PHP library for PostgreSQL, built on the f4php/db query builder. It is not an ORM: results are plain arrays. An entity class declares its table and how it links to other tables; each query names the relations it needs with with(), and the whole result, related rows included, is one SQL statement built from LATERAL joins and jsonb. Each recipe below is plain Markdown with examples from Basic to Sophisticated, some up to Extreme, built from the same source as its HTML page.',
             'Source code: https://github.com/f4php/relentity (reference README), https://github.com/f4php/db',
             `## API reference\n\n- [Relentity API reference](${siteUrl}api.md): every method and constant of Relentity, with what it does`,
             ...sections,
