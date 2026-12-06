@@ -12,6 +12,74 @@ block vars
       {"id": "pagination", "eyebrow": "Pagination", "title": "Page through projects, with or without their members"},
       {"id": "definitions", "eyebrow": "Relation definitions", "title": "Declare relations with rules of their own"},
     ]
+  -
+    var c = s => `<code>${s}</code>`
+    var columns = ['Method', 'Description']
+    var api = [
+      {"id": "start", "title": "Start a statement",
+       "note": `Called on an entity class: ${c('Projects::fetch()')}.`,
+       "rows": [
+        ["fetch($columns = null)", `reads rows; ${c('$columns')} replace ${c('DEFAULT_SELECT')}, and ${c('DEFAULT_LIMIT')} applies`],
+        ["aggregate($expressions)", "reads aggregate expressions, without the default ordering and limit"],
+        ["count()", `reads the number of rows as ${c('count')}, a shorthand for ${c('aggregate()')}`],
+        ["add($values)", "inserts one row, or a list of rows"],
+        ["change($changes)", `changes every row that ${c('matching()')} selects`],
+        ["remove()", `removes every row that ${c('matching()')} selects`],
+      ]},
+      {"id": "shape", "title": "Shape a statement",
+       "note": "Each one changes the entity and returns it. Clone an entity used as a template.",
+       "rows": [
+        ["matching(...$filters)", `adds conditions to ${c('DEFAULT_WHERE')} and earlier calls`],
+        ["selecting(...$columns)", "replaces the selected columns"],
+        ["sortedBy(...$criteria)", `replaces ${c('DEFAULT_ORDER')}`],
+        ["limitedTo($rows, $skipping = null)", `replaces the limit, ${c('null')} removes it; optionally skips rows`],
+        ["skipping($rows)", "skips rows"],
+        ["unlimited()", `removes ${c('DEFAULT_LIMIT')}`],
+        ["groupedBy(...$columns)", `groups an ${c('aggregate()')}; replaces earlier groups`],
+        ["joinedWith($table, $condition = null, $method = 'join')", `joins a table or a subquery; ${c('$method')} is a join type such as ${c("'leftJoin'")}`],
+        ["changeIfExists($key = null, $changes = null, $indexPredicate = null)", `turns ${c('add()')} into an upsert that changes the existing row`],
+        ["ignoreIfExists($key = null, $indexPredicate = null)", `turns ${c('add()')} into an insert that skips existing rows`],
+        ["with(...$relations)", "includes relations by alias, or defines them for this query"],
+        ["without(...$relations)", "leaves out relations, default ones included"],
+        ["concealing(...$columns)", `removes keys from the result, or paths such as ${c("'$.alias.column'")}; wins over ${c('revealing()')}`],
+        ["revealing(...$columns)", `brings back keys of ${c('DEFAULT_CONCEALING')}`],
+      ]},
+      {"id": "end", "title": "End a statement",
+       "rows": [
+        ["asTable()", "runs it and returns every row"],
+        ["asRow()", `runs it and returns the first row, or ${c('null')}`],
+        ["asValue($column = 0)", "runs it and returns one value of the first row"],
+        ["execute()", "runs it and discards the result"],
+        ["asSQL()", "returns the SQL with values written in; connects, to escape them"],
+        ["asQuery($columns = null, $returning = null)", `returns the statement as a <a href="https://db.f4php.org/">DB</a> query builder, without running it`],
+      ]},
+      {"id": "declare", "title": "Declare an entity",
+       "note": `Constants of a class that extends ${c('AbstractRelentity')}. Only ${c('TABLE_NAME')} and ${c('PRIMARY_KEY')} are required.`,
+       "rows": [
+        ["TABLE_NAME", `the table; read it with ${c('getTableName()')}`],
+        ["PRIMARY_KEY", `a column, or a list for a composite key; read it with ${c('getPrimaryKey()')}`],
+        ["DEFAULT_SELECT", `the columns of ${c('fetch()')}`],
+        ["DEFAULT_WHERE", `conditions every statement but ${c('add()')} starts with`],
+        ["DEFAULT_ORDER", `the ordering of ${c('fetch()')}`],
+        ["DEFAULT_LIMIT", `the limit of ${c('fetch()')}, 100`],
+        ["DEFAULT_RETURNING", `the columns every write returns, ${c("'*'")}`],
+        ["DEFAULT_CONCEALING", "keys or paths removed from every row"],
+        ["DEFAULT_ADAPTER", "an adapter class for this entity"],
+        ["RELATIONS", `relations by alias, for ${c('with()')}`],
+        ["DEFAULT_RELATIONS", `aliases included without ${c('with()')}`],
+      ]},
+      {"id": "relations", "title": "Relations",
+       "note": `A condition is ${c('null')} for the default, a column name, ${c("['sourceColumn' => 'targetColumn']")}, or a ${c('ConditionCollection')}.`,
+       "rows": [
+        ["One::of($target, $condition = null)", `a single related row; the target is a class, a ${c('fetch()')} or an ${c('aggregate()')}`],
+        ["Many::of($target, $condition = null)", "a list of related rows"],
+        ["ManyToMany::of($target, $condition = null)", `the same as ${c('Many')}`],
+        ["Value::of($target, $condition = null)", `one value of an ${c('aggregate()')}, such as ${c('count()')}`],
+        ["->via($table, $sourceCondition = null, $targetCondition = null)", `relates through a link table, or a ${c('fetch()')} of a link entity`],
+        ["Source::column($column)", `a column of the source row, for a target’s conditions`],
+        ["Target::rows($relation = null)", `a relation’s result, for ${c('matching()')} and ${c('sortedBy()')} of the source`],
+      ]},
+    ].map(g => ({...g, columns}))
 
 block main
   main#main
@@ -636,6 +704,15 @@ block main
         article
           h3 Does it suit complex domain models?
           p It suits applications where the database holds the model, and the code mostly reads, filters and changes rows: web applications, APIs, back offices and reports. When business rules live in an object graph that enforces its own invariants, such as aggregates in domain-driven design, an ORM or hand-written mappers fit better. Relentity can still serve the read side of such a system.
+    section.wrap.api#api(aria-labelledby="api-title")
+      header.api-head
+        span.eyebrow API reference
+        h2#api-title Relentity’s dictionary
+        p Every method and constant of Relentity, with what it does. Relentity is built on the <a href="https://db.f4php.org/">DB</a> query builder, whose own methods, returned by <code>asQuery()</code>, are documented on <a href="https://db.f4php.org/#api">its website</a>.
+      .api-groups
+        each g in api
+          +apiGroup(g)
+      p.api-footnote <code>getActionType()</code>, <code>getConcealedColumns()</code> and <code>allowsStrictConcealment()</code> describe a statement, and <code>Source::alias()</code>, <code>Target::alias()</code> and the <code>isReserved()</code> methods refer to the internal names of relations. Each method’s arguments are covered in the <a href="https://github.com/f4php/relentity#reference">README reference</a>.
     section.wrap.lower-section#get-started(aria-labelledby="start-title")
       div
         h2#start-title Get started

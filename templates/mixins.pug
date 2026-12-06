@@ -33,3 +33,24 @@ mixin recipeIndex(prefix)
   ul
     each r in recipes
       li: a(href=`${prefix}${r.slug}/` aria-current=recipe && r.slug === recipe.slug && 'page')= r.title
+
+//- A group of the API reference: a heading, an optional note, and a table whose first column is the method.
+//-   +apiGroup({id: 'start', title: 'Start a statement', columns: ['Method', 'SQL'], rows: [['select()', '<code>SELECT</code>']]})
+mixin apiGroup(g)
+  section.api-group(aria-labelledby=`api-${g.id}`)
+    h3(id=`api-${g.id}`)= g.title
+    if g.note
+      p.api-note!= g.note
+    .table-scroll
+      table.api-table
+        thead
+          tr
+            each c in g.columns
+              th(scope="col")= c
+        tbody
+          each row in g.rows
+            tr
+              th(scope="row")
+                code= row[0]
+              each cell in row.slice(1)
+                td!= cell

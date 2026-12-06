@@ -254,6 +254,21 @@ pre code { font: .88rem/1.64 var(--mono); }
 .compare-section > p { max-width: 75ch; }
 :is(.compare-page, .examples, .lower-section) :is(p, li, td) code { color: #722e1e; background: var(--tint); border-radius: .18rem; padding: .08em .23em; font: .87em var(--mono); overflow-wrap: anywhere; }
 .table-scroll { overflow-x: auto; }
+.api { border-top: 1px solid var(--border); padding-block: 3.6rem; }
+.api-head { max-width: 75ch; }
+.api-head h2 { margin: .65rem 0 .55rem; font-size: clamp(3rem, 5vw, 4.15rem); letter-spacing: -.025em; }
+.api-head p, .api-note, .api-footnote { color: var(--muted); }
+.api-head p code, .api-note code, .api-footnote code, .api-table code { color: #722e1e; background: var(--tint); border-radius: .18rem; padding: .08em .23em; font: .84em/1.5 var(--mono); overflow-wrap: anywhere; }
+.api-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2.6rem 3.2rem; margin-top: 2.2rem; align-items: start; }
+.api-group h3 { font-size: 1.3rem; }
+.api-note { margin-top: .35rem; font-size: .94rem; }
+.api-table { width: 100%; margin-top: .7rem; border-collapse: collapse; font-size: .92rem; }
+.api-table :is(th, td) { padding: .5rem .8rem .5rem 0; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.api-table :is(th, td):last-child { padding-right: 0; }
+.api-table thead th { color: var(--muted); font-size: .78rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.api-table tbody th { width: 46%; font-weight: 400; }
+.api-table tbody th code { color: var(--ink); background: none; padding: 0; font-weight: 600; }
+.api-footnote { max-width: 75ch; margin-top: 2.2rem; font-size: .94rem; }
 .compare-table { min-width: 36rem; }
 .compare-table th:first-child { width: 30%; }
 .compare-table td:nth-child(2) { width: 20%; white-space: nowrap; font-weight: 600; }
@@ -301,6 +316,7 @@ pre code { font: .88rem/1.64 var(--mono); }
   .catalog, .recipe-page { grid-template-columns: 11rem minmax(0, 1fr); gap: 1.85rem; }
 }
 @media (max-width: 53rem) {
+  .api-groups { grid-template-columns: minmax(0, 1fr); }
   .wrap { width: min(var(--width), calc(100% - 3rem)); }
   .hero { grid-template-columns: 1fr; padding-block: 3rem; gap: 2rem; }
   .hero h1 { font-size: clamp(4rem, 12vw, 6.1rem); }
@@ -313,6 +329,7 @@ pre code { font: .88rem/1.64 var(--mono); }
   .lower-section { gap: 1.5rem; }
 }
 @media (max-width: 40rem) {
+  .api { padding-block: 2.25rem; }
   .wrap { width: calc(100% - 2rem); }
   .header-inner { min-height: 0; grid-template-columns: 1fr auto; gap: 0 1rem; padding-top: .62rem; }
   .top-nav { grid-row: 2; grid-column: 1 / -1; min-height: 2.65rem; flex-wrap: wrap; gap: 0 1.2rem; }

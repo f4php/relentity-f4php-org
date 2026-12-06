@@ -36,6 +36,7 @@ html(lang="en")
           a(href=`${root}#examples`) Examples
           a(href=`${root}#recipes` class=current === 'recipes' && 'is-active') Recipes
           a(href=`${root}#faq`) FAQ
+          a(href=`${root}#api`) API
         a.source-link(href="https://github.com/f4php/relentity") GitHub
     block main
     footer.site-footer
@@ -45,7 +46,7 @@ html(lang="en")
           a(href="https://f4php.org/") f4php
         nav(aria-label="Footer")
           a(href=`${root}#recipes`) Recipe index
-          a(href="https://github.com/f4php/relentity#overview") Reference
+          a(href=`${root}#api`) API reference
           a(href="https://github.com/f4php/relentity-f4php-org") Site source
           a(href=`${root}llms.txt` type="text/plain" title="Site guide for coding agents") llms.txt
     span.visually-hidden(role="status" data-copy-status)
