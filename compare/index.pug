@@ -1,0 +1,595 @@
+extends /templates/layouts/base.pug
+
+include /templates/compare.pug
+
+block vars
+  - var title = 'Relentity compared with Laravel and Symfony | Relentity'
+  - var description = "Four tasks with related data, written in Relentity, Laravel’s Eloquent and Symfony’s Doctrine ORM side by side, with the queries each one runs."
+  - var current = 'compare'
+  -
+    var areas = [
+      {"id": "join", "eyebrow": "Linked entities", "title": "Join projects and managers, both ways", "winner": "Relentity", "why": "One call adds the link, in one query. Laravel runs two queries; Doctrine repeats the join in every query."},
+      {"id": "pagination", "eyebrow": "Pagination", "title": "Page through projects, with or without their members", "winner": "Relentity, Laravel", "why": "Both page by project. Relentity keeps members inside the page’s statement; Laravel’s <code>paginate()</code> also builds the page links."},
+      {"id": "definitions", "eyebrow": "Relation definitions", "title": "Declare relations with rules of their own", "winner": "Relentity", "why": "Every rule stays a relation, whatever SQL it takes, and the page is 1 query."},
+      {"id": "customization", "eyebrow": "Customization", "title": "Let one setting shape several relations", "winner": "Relentity", "why": "The setting belongs to the statement. Every relation that reads it follows, and no other query changes."},
+    ]
+
+block main
+  main.wrap.compare-page#main
+    header.recipe-intro
+      span.eyebrow Comparison
+      h1 Relentity, Laravel and Symfony, side by side
+      p.lede Four tasks with related data, written the way each library’s own documentation would write them. Use it to judge where Relentity reads better, and where Eloquent or Doctrine already does the job.
+      p.prerequisites Snippets use Laravel 12 and Symfony 7.4 with Doctrine ORM, leave out imports and getters, and run against the <a href="../examples/projects.sql" download>example schema</a>.
+      p.examples-note <strong>No manually assembled SQL statements in Relentity.</strong> Conditions and expressions are short SQL fragments, but subqueries are f4php/db builders, and every value travels as a bound parameter, however complex the relation.
+    section.compare-section#summary(aria-labelledby="summary-title")
+      h2#summary-title At a glance
+      p Each row links to its comparison. The middle column names the library whose version is shorter or clearer for that task.
+      .table-scroll
+        table.recipe-reference.compare-table
+          thead
+            tr
+              th(scope="col") Task
+              th(scope="col") Reads better in
+              th(scope="col") Why
+          tbody
+            each a in areas
+              tr
+                th(scope="row"): a(href=`#${a.id}`)= a.title
+                td= a.winner
+                td!= a.why
+    +area("join")
+      p A project links to its manager through <code>project.managerUUID</code>. One page needs the plain project list, another needs each project with its manager’s name, and a third lists each manager with all their projects.
+      .compare-grid
+        +col("Relentity")
+          +code("Entities · two consumers", "Relentity")
+            :esc
+              class Managers extends AbstractRelentity
+              {
+                  public const string TABLE_NAME = 'manager';
+                  public const string PRIMARY_KEY = 'managerUUID';
+                  public const array RELATIONS = [
+                      'projects' => static function (): RelationInterface {
+                          return Many::of(
+                              Projects::fetch(['code'])->unlimited(),
+                          );
+                      },
+                  ];
+              }
+
+              class Projects extends AbstractRelentity
+              {
+                  public const string TABLE_NAME = 'project';
+                  public const string PRIMARY_KEY = 'projectUUID';
+                  public const array RELATIONS = [
+                      'manager' => static function (): RelationInterface {
+                          return One::of(Managers::fetch(['name']));
+                      },
+                  ];
+              }
+
+              // Plain list
+              $projects = Projects::fetch(['code'])->asTable();
+              // [['code' => 'ALPHA'], ['code' => 'BETA'], ...]
+
+              // With each project's manager
+              $projects = Projects::fetch(['code'])
+                  ->with('manager')
+                  ->asTable();
+              // [['code' => 'ALPHA', 'manager' => ['name' => 'Ada']],
+              //  ['code' => 'BETA', 'manager' => null], ...]
+
+              // Each manager with all their projects
+              $managers = Managers::fetch(['name'])
+                  ->with('projects')
+                  ->asTable();
+              // [['name' => 'Ada', 'projects' => [['code' => 'ALPHA']]],
+              //  ['name' => 'Grace', 'projects' => null]]
+          p.compare-note Each side declares its link once, with the fields it returns. The plain call has no join at all. <code>with()</code> adds the link to the same statement, whichever direction it points. <span class="query-count"><b>SQL queries:</b> plain list 1 · with managers 1 · managers with projects 1.</span>
+        +col("Laravel")
+          +code("Models · two consumers", "Laravel")
+            :esc
+              class Manager extends Model
+              {
+                  // Mapping for this schema's naming:
+                  protected $table = 'manager';
+                  protected $primaryKey = 'managerUUID';
+                  protected $keyType = 'string';
+                  public $incrementing = false;
+
+                  public function projects(): HasMany
+                  {
+                      return $this->hasMany(Project::class, 'managerUUID');
+                  }
+              }
+
+              class Project extends Model
+              {
+                  // Mapping for this schema's naming:
+                  protected $table = 'project';
+                  protected $primaryKey = 'projectUUID';
+                  protected $keyType = 'string';
+                  public $incrementing = false;
+
+                  public function manager(): BelongsTo
+                  {
+                      return $this->belongsTo(Manager::class, 'managerUUID');
+                  }
+              }
+
+              // Plain list
+              $projects = Project::select('code')->get()->toArray();
+
+              // With each project's manager
+              $projects = Project::select('code', 'managerUUID')
+                  ->with('manager:managerUUID,name')
+                  ->get()
+                  ->toArray();
+
+              // Each manager with all their projects
+              $managers = Manager::select('managerUUID', 'name')
+                  ->with('projects:projectUUID,managerUUID,code')
+                  ->get()
+                  ->toArray();
+          p.compare-note Short and familiar. Each eager load runs a second query. Every select must keep the key columns, or the related rows silently come back <code>null</code> or empty. <span class="query-count"><b>SQL queries:</b> plain list 1 · with managers 2 · managers with projects 2.</span>
+        +col("Symfony")
+          +code("Entities · two consumers", "Symfony")
+            :esc
+              #[ORM\Entity, ORM\Table(name: 'manager')]
+              class Manager
+              {
+                  #[ORM\Id, ORM\Column(name: '`managerUUID`')]
+                  private string $id;
+
+                  #[ORM\Column]
+                  private string $name;
+
+                  #[ORM\OneToMany(targetEntity: Project::class,
+                      mappedBy: 'manager')]
+                  private Collection $projects;
+              }
+
+              #[ORM\Entity, ORM\Table(name: 'project')]
+              class Project
+              {
+                  #[ORM\Id, ORM\Column(name: '`projectUUID`')]
+                  private string $id;
+
+                  #[ORM\Column]
+                  private string $code;
+
+                  #[ORM\ManyToOne]
+                  #[ORM\JoinColumn(name: '`managerUUID`',
+                      referencedColumnName: '`managerUUID`')]
+                  private ?Manager $manager = null;
+              }
+
+              // Plain list
+              $projects = $em->createQuery(
+                  'SELECT p FROM App\Entity\Project p',
+              )->getArrayResult();
+
+              // With each project's manager
+              $projects = $em->createQuery(
+                  'SELECT p, m FROM App\Entity\Project p
+                   LEFT JOIN p.manager m',
+              )->getArrayResult();
+
+              // Each manager with all their projects
+              $managers = $em->createQuery(
+                  'SELECT m, p FROM App\Entity\Manager m
+                   LEFT JOIN m.projects p',
+              )->getArrayResult();
+          p.compare-note Both sides of the association are mapped, but every query that needs it writes the join again. Each fetch join runs as one statement, and <code>getArrayResult()</code> nests the related rows. Returning fewer fields of each entity takes partial objects or a flat <code>SELECT</code>. <span class="query-count"><b>SQL queries:</b> plain list 1 · with managers 1 · managers with projects 1.</span>
+      p.compare-verdict <strong>Relentity.</strong> All three declare the link once. Relentity adds it with one call, in one query. Laravel adds it with one call but runs two queries. Doctrine runs one query, but repeats the join in every one of them.
+    +area("pagination")
+      p A list shows 20 projects per page, ordered by code with the UUID breaking ties, with a total for the page links. Some screens also show each project’s members, the managers linked through <code>project_member</code>. A project can have many members, and the page must still hold 20 projects.
+      .compare-grid
+        +col("Relentity")
+          +code("Projects.php · one page", "Relentity")
+            :esc
+              'members' => static function (): RelationInterface {
+                  return ManyToMany::of(
+                      Managers::fetch(['name'])->unlimited(),
+                  )->via('project_member');
+              },
+
+              function projectsPage(
+                  int $page,
+                  bool $withMembers,
+              ): array {
+                  if ($page < 1) {
+                      throw new InvalidArgumentException(
+                          'Page must be 1 or more');
+                  }
+
+                  $projects = Projects::fetch(['code'])
+                      ->sortedBy([
+                          'code' => 'asc',
+                          'projectUUID' => 'asc', // breaks ties
+                      ])
+                      ->limitedTo(20, ($page - 1) * 20);
+
+                  if ($withMembers) {
+                      $projects->with('members');
+                  }
+
+                  // 20 projects either way
+                  return $projects->asTable();
+              }
+
+              $total = Projects::count()->asValue('count');
+          p.compare-note A relation never adds rows. Members arrive as a list inside each project’s row, so <code>LIMIT</code> and <code>OFFSET</code> count projects whether or not <code>with()</code> is called. One statement for the page, one for the total. <span class="query-count"><b>SQL queries:</b> 2 per page, with or without members.</span>
+        +col("Laravel")
+          +code("Project.php · one page", "Laravel")
+            :esc
+              public function members(): BelongsToMany
+              {
+                  return $this->belongsToMany(Manager::class,
+                      'project_member', 'projectUUID', 'managerUUID');
+              }
+
+              function projectsPage(
+                  bool $withMembers,
+              ): LengthAwarePaginator {
+                  return Project::query()
+                      ->orderBy('code')
+                      ->orderBy('projectUUID')
+                      ->when($withMembers, fn ($query) =>
+                          $query->with('members:managerUUID,name'))
+                      // reads ?page=; an invalid one means 1
+                      ->paginate(20);
+              }
+          p.compare-note Correct as well: eager loading runs after the page is cut, as a separate query. <code>paginate()</code> adds the total and the page links. Swap <code>with()</code> for a <code>join()</code>, and the page would count project–member pairs. <span class="query-count"><b>SQL queries:</b> 2 per page, 3 with members.</span>
+        +col("Symfony")
+          +code("Controller · Doctrine", "Symfony")
+            :esc
+              // Project: #[ORM\ManyToMany(Manager::class)]
+              //   #[ORM\JoinTable('project_member', …)]
+              if ($page < 1) {
+                  throw new InvalidArgumentException(
+                      'Page must be 1 or more');
+              }
+
+              $query = $em->createQueryBuilder()
+                  ->select('p')
+                  ->from(Project::class, 'p')
+                  ->orderBy('p.code')
+                  ->addOrderBy('p.id')
+                  ->setFirstResult(($page - 1) * 20)
+                  ->setMaxResults(20);
+
+              if ($withMembers) {
+                  // Joined members multiply the rows, so
+                  // a plain LIMIT would count pairs:
+                  $query->leftJoin('p.members', 'm')->addSelect('m');
+              }
+
+              $paginator = new Paginator($query,
+                  fetchJoinCollection: $withMembers);
+              $projects = iterator_to_array($paginator);
+              $total = count($paginator);
+          p.compare-note A fetch-joined collection breaks <code>LIMIT</code>, so the query needs Doctrine’s <code>Paginator</code>. With members it runs a count, a query for the page’s IDs, and the page itself. <span class="query-count"><b>SQL queries:</b> 2 per page, 3 with members.</span>
+      p.compare-verdict <strong>Relentity and Laravel.</strong> Both page by project, whatever they include. Relentity keeps the related rows inside the page’s statement: 2 queries per page, members or not, against 3 for Laravel and Doctrine. Laravel’s <code>paginate()</code> also builds the page links.
+    +area("definitions")
+      p Three relations of a project, each with a rule of its own:
+      ul.compare-list
+        li <code>nextTask</code>: the oldest open task. A public project shows only a public one.
+        li <code>sharingMembers</code>: other projects with at least one member in common.
+        li <code>blockedPercent</code>: the share of open tasks still waiting for an unfinished task.
+      .compare-grid
+        +col("Relentity")
+          +code("Projects.php · relations", "Relentity")
+            :esc
+              use F4\DB;
+              use F4\DB\Fragment;
+              use F4\DB\AnyConditionCollection as any;
+              use F4\DB\ConditionCollection as all;
+              use F4\DB\OnConditionCollection as matching;
+              use F4\Relentity\Relation\{Many, One, RelationInterface,
+                  Source, Value};
+
+              // in class Projects
+              public const array RELATIONS = [
+                  // a condition that reads the project row
+                  'nextTask' => static function (): RelationInterface {
+                      return One::of(
+                          Tasks::fetch(['title', 'createdAt'])
+                              ->matching([
+                                  'completed' => false,
+                                  any::of(
+                                      ['task.isPublic' => true],
+                                      new Fragment('{#::#} = {#}', [
+                                          Source::column('isPublic'),
+                                          false,
+                                      ]),
+                                  ),
+                              ])
+                              ->sortedBy([
+                                  'createdAt' => 'asc',
+                                  'taskUUID' => 'asc',
+                              ]),
+                          'projectUUID',
+                      );
+                  },
+                  // a subquery built with f4php/db
+                  'sharingMembers' => static function (): RelationInterface {
+                      return Many::of(
+                          Projects::fetch(['code'])->unlimited(),
+                          all::of([
+                              '"project"."projectUUID" IN ({#::#})'
+                                  => DB::select('theirs.projectUUID')
+                                  ->from('project_member ours')
+                                  ->join('project_member theirs')
+                                  ->on(matching::of('theirs.managerUUID',
+                                      'ours.managerUUID'))
+                                  ->where([
+                                      '"ours"."projectUUID" = {#::#}'
+                                          => Source::column('projectUUID'),
+                                      '"theirs"."projectUUID" <> {#::#}'
+                                          => Source::column('projectUUID'),
+                                  ]),
+                          ]),
+                      );
+                  },
+                  // an aggregate around an f4php/db subquery
+                  'blockedPercent' => static function (): RelationInterface {
+                      $blocked = DB::select('1')
+                          ->from('task_dependency d')
+                          ->join('task b')
+                          ->on(matching::of('b.taskUUID', 'd.blockedByUUID'))
+                          ->where([
+                              '"d"."taskUUID" = "task"."taskUUID"',
+                              'b.completed' => false,
+                          ]);
+
+                      return Value::of(
+                          Tasks::aggregate([
+                              new Fragment('round(100.0
+                                  * count(*) FILTER (WHERE EXISTS ({#::#}))
+                                  / NULLIF(count(*), 0)) AS "blockedPercent"',
+                                  [$blocked]),
+                          ])->matching(['completed' => false]),
+                      );
+                  },
+              ];
+          p.compare-note Every rule is a relation, declared in the same list. Subqueries are f4php/db builders, embedded with <code>{#::#}</code>, and <code>Source::column()</code> reads the project row at any depth. All three load in one statement, with every value bound as a parameter: <code>$1</code> to <code>$5</code>. <span class="query-count"><b>SQL queries</b> for 20 projects with all three: 1.</span>
+        +col("Laravel")
+          +code("Project.php · relations, scope, query", "Laravel")
+            :esc
+              // An eager load can't read each project's isPublic,
+              // so the rule becomes two relations and an accessor.
+              // Not ofMany(): it adds MAX("taskUUID"), and
+              // PostgreSQL has no max(uuid). An eager limit
+              // keeps one row per project with row_number():
+              public function nextTask(): HasOne
+              {
+                  return $this->hasOne(Task::class, 'projectUUID')
+                      ->where('completed', false)
+                      ->orderBy('createdAt')
+                      ->orderBy('taskUUID')
+                      ->limit(1);
+              }
+
+              public function nextPublicTask(): HasOne
+              {
+                  return $this->nextTask()->where('isPublic', true);
+              }
+
+              public function getVisibleNextTaskAttribute(): ?Task
+              {
+                  return $this->isPublic
+                      ? $this->nextPublicTask : $this->nextTask;
+              }
+
+              // A link table walked twice isn't a relation:
+              public static function sharingMembers(array $ids): Collection
+              {
+                  return DB::table('project_member as ours')
+                      ->join('project_member as theirs', fn ($join) =>
+                          $join->on('theirs.managerUUID', '=',
+                                  'ours.managerUUID')
+                              ->on('theirs.projectUUID', '<>',
+                                  'ours.projectUUID'))
+                      ->join('project as p',
+                          'p.projectUUID', '=', 'theirs.projectUUID')
+                      ->whereIn('ours.projectUUID', $ids)
+                      ->get(['ours.projectUUID as source', 'p.code'])
+                      ->groupBy('source');
+              }
+
+              // A relation can't return an expression:
+              public function scopeWithBlockedPercent(Builder $query): void
+              {
+                  $query->addSelect(['blockedPercent' => Task::query()
+                      ->selectRaw('round(100.0 * count(*)
+                          FILTER (WHERE EXISTS (
+                          SELECT 1 FROM task_dependency d
+                          JOIN task b ON b."taskUUID" = d."blockedByUUID"
+                          WHERE d."taskUUID" = task."taskUUID"
+                              AND NOT b.completed
+                      )) / NULLIF(count(*), 0))')
+                      ->whereColumn('task.projectUUID',
+                          'project.projectUUID')
+                      ->where('completed', false)]);
+              }
+          p.compare-note An eager <code>limit()</code> (Laravel 11 and later) covers the first rule only by splitting it. The second needs a query whose results are attached by hand, or a package such as <code>eloquent-has-many-deep</code>. The third is a scope, so each rule loads its own way. <span class="query-count"><b>SQL queries</b> for 20 projects with all three: 4: projects with the scope, two eager loads for the accessor, and the members query.</span>
+        +col("Symfony")
+          +code("Project.php · repository", "Symfony")
+            :esc
+              // Conventional: associations carry no conditions,
+              // so a getter filters one, a query per project.
+              public function getNextTask(): ?Task
+              {
+                  $criteria = Criteria::create()
+                      ->where(Criteria::expr()->eq('completed', false))
+                      ->orderBy(['createdAt' => Order::Ascending])
+                      ->setMaxResults(1);
+                  if ($this->isPublic) {
+                      $criteria->andWhere(
+                          Criteria::expr()->eq('isPublic', true));
+                  }
+                  return $this->tasks->matching($criteria)->first() ?: null;
+              }
+
+              // Optimized: ProjectRepository runs every rule as
+              // native SQL for the whole page, keyed by project
+              // and merged into the entities by hand.
+              public function nextTasks(array $ids): array
+              {
+                  return $this->getEntityManager()->getConnection()
+                      ->fetchAllAssociativeIndexed(
+                          'SELECT DISTINCT ON (t."projectUUID")
+                               t."projectUUID", t.title, t."createdAt"
+                           FROM task t
+                           JOIN project p
+                             ON p."projectUUID" = t."projectUUID"
+                           WHERE NOT t.completed
+                             AND (t."isPublic" OR NOT p."isPublic")
+                             AND t."projectUUID" IN (?)
+                           ORDER BY t."projectUUID",
+                               t."createdAt", t."taskUUID"',
+                          [$ids], [ArrayParameterType::STRING],
+                      );
+              }
+
+              public function sharingMembers(array $ids): array
+              {
+                  return $this->getEntityManager()->getConnection()
+                      ->fetchAllAssociative(
+                          'SELECT ours."projectUUID" AS source, p.code
+                           FROM project_member ours
+                           JOIN project_member theirs
+                             ON theirs."managerUUID" = ours."managerUUID"
+                            AND theirs."projectUUID" <> ours."projectUUID"
+                           JOIN project p
+                             ON p."projectUUID" = theirs."projectUUID"
+                           WHERE ours."projectUUID" IN (?)',
+                          [$ids], [ArrayParameterType::STRING],
+                      );
+              }
+
+              public function blockedPercent(array $ids): array
+              {
+                  return $this->getEntityManager()->getConnection()
+                      ->fetchAllKeyValue(
+                          'SELECT "projectUUID", round(100.0 * count(*)
+                               FILTER (WHERE EXISTS (
+                                   SELECT 1 FROM task_dependency d
+                                   JOIN task b
+                                     ON b."taskUUID" = d."blockedByUUID"
+                                   WHERE d."taskUUID" = task."taskUUID"
+                                     AND NOT b.completed
+                               )) / NULLIF(count(*), 0))
+                           FROM task
+                           WHERE NOT completed AND "projectUUID" IN (?)
+                           GROUP BY "projectUUID"',
+                          [$ids], [ArrayParameterType::STRING],
+                      );
+              }
+          p.compare-note Doctrine associations follow foreign keys and carry no conditions. Conventionally, the first rule becomes a getter that filters the association with criteria, and the other two become native SQL in the repository. Optimized, the first rule moves into native SQL as well, so no rule is an association anymore. <span class="query-count"><b>SQL queries</b> for 20 projects with all three: 23 conventional, with one <code>getNextTask()</code> per project; 4 optimized: the projects and three repository queries.</span>
+      p.compare-verdict <strong>Relentity.</strong> Laravel and Doctrine can both run these rules efficiently: 4 queries for a page of 20 projects, against 23 for Doctrine’s conventional getter. What they give up is a uniform way to declare relations. Laravel splits the rules into relations, an accessor and a scope, and optimized Doctrine turns all three into native SQL, merged with the entities by hand. In Relentity, each rule stays a relation, declared next to the others, whatever SQL it takes, and the page is 1 query.
+    +area("customization")
+      p Guests see a project’s public tasks, and staff see private ones too. A list shows each project with its tasks and a task count, and whether private tasks count is decided once per request. Both relations must follow that one setting, without changing what other queries in the request return.
+      .compare-grid
+        +col("Relentity")
+          +code("Projects.php · one setting", "Relentity")
+            :esc
+              public const array RELATIONS = [
+                  'tasks' => static function (
+                      Projects $projects,
+                  ): RelationInterface {
+                      return Many::of($projects->visible(
+                          Tasks::fetch(['title'])));
+                  },
+                  'taskCount' => static function (
+                      Projects $projects,
+                  ): RelationInterface {
+                      return Value::of($projects->visible(
+                          Tasks::count()));
+                  },
+              ];
+
+              public private(set) bool $showsPrivateTasks = false;
+
+              public function includingPrivateTasks(
+                  bool $include = true,
+              ): static {
+                  $this->showsPrivateTasks = $include;
+                  return $this;
+              }
+
+              private function visible(Tasks $tasks): Tasks
+              {
+                  return $this->showsPrivateTasks
+                      ? $tasks
+                      : $tasks->matching(['isPublic' => true]);
+              }
+
+              $projects = Projects::fetch(['code'])
+                  ->with('tasks', 'taskCount')
+                  ->includingPrivateTasks($isStaff)
+                  ->asTable();
+          p.compare-note Every relation closure receives the statement it belongs to, here the <code>Projects</code> instance, so both relations read the same property through one private method. The setting lives on this statement only: a plain <code>with('tasks')</code> elsewhere returns public tasks, the safe default, and other statements in the request don’t change. <span class="query-count"><b>SQL queries:</b> 1, guest or staff.</span>
+        +col("Laravel")
+          +code("Project.php · a scope", "Laravel")
+            :esc
+              public function tasks(): HasMany
+              {
+                  return $this->hasMany(Task::class, 'projectUUID')
+                      ->orderBy('createdAt');
+              }
+
+              public function scopeWithVisibleTasks(
+                  Builder $query,
+                  bool $includePrivate,
+              ): void {
+                  $visible = fn ($tasks) => $tasks->when(
+                      ! $includePrivate,
+                      fn ($tasks) => $tasks->where('isPublic', true));
+
+                  $query->with(['tasks' => $visible])
+                      ->withCount(['tasks' => $visible]);
+              }
+
+              $projects = Project::query()
+                  ->withVisibleTasks($isStaff)
+                  ->orderBy('code')
+                  ->get(['projectUUID', 'code']);
+          p.compare-note Constrained eager loading takes a closure, and a local scope passes the same closure to <code>with()</code> and <code>withCount()</code>. The closure receives the relation’s query, not the parent query, so the setting reaches it as an argument of the scope. It holds only where the scope is called: a plain <code>with('tasks')</code>, or a lazy <code>$project->tasks</code>, returns private tasks too. <span class="query-count"><b>SQL queries:</b> 2, the projects with their counts, then the tasks.</span>
+        +col("Symfony")
+          +code("A filter · Doctrine", "Symfony")
+            :esc
+              // Project: #[ORM\OneToMany(Task::class,
+              //   mappedBy: 'project')]
+              //   #[ORM\OrderBy(['createdAt' => 'ASC'])]
+              class PublicTasksFilter extends SQLFilter
+              {
+                  public function addFilterConstraint(
+                      ClassMetadata $entity,
+                      string $alias,
+                  ): string {
+                      return $entity->getName() === Task::class
+                          ? "$alias.\"isPublic\"" : '';
+                  }
+              }
+
+              // config/packages/doctrine.yaml:
+              //   doctrine: orm: filters:
+              //     public_tasks:
+              //       class: App\Doctrine\PublicTasksFilter
+
+              if (! $isStaff) {
+                  $em->getFilters()->enable('public_tasks');
+              }
+
+              $projects = $em->createQueryBuilder()
+                  ->select('p', 't')
+                  ->from(Project::class, 'p')
+                  ->leftJoin('p.tasks', 't')
+                  ->orderBy('p.code')
+                  ->getQuery()
+                  ->getResult();
+              // the count: count($project->getTasks())
+          p.compare-note Associations carry no conditions, so the rule becomes an SQL filter, enabled on the EntityManager. It reaches every query of <code>Task</code>, lazy loads included, until it is disabled: a later <code>findOneBy()</code> in the same request can’t find a private task either. The count is taken in PHP, from the loaded collection. <span class="query-count"><b>SQL queries:</b> 1, guest or staff.</span>
+      p.compare-verdict <strong>Relentity.</strong> All three apply the setting to the list and the count, Laravel in 2 queries, Doctrine and Relentity in 1. They differ in where the setting lives. Laravel’s sits in a scope, so a relation loaded without the scope ignores it. Doctrine’s covers the whole EntityManager, so it also reaches queries it wasn’t meant for. In Relentity, the setting belongs to the statement: every relation that reads it follows, and nothing else in the request changes.

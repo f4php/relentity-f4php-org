@@ -13,6 +13,7 @@ const recipesFile = resolve(root, 'templates/recipes.json');
 // Each page is an index.pug; the build serves it as index.html at the same path.
 const pugPages = [
   'index.pug',
+  'compare/index.pug',
   '404.pug',
   ...readdirSync(resolve(root, 'recipes'), { recursive: true })
     .filter(path => path.endsWith('index.pug'))
@@ -139,7 +140,7 @@ export default defineConfig({
             'Source code: https://github.com/f4php/relentity (reference README), https://github.com/f4php/db',
             `## API reference\n\n- [Relentity API reference](${siteUrl}api.md): every method and constant of Relentity, with what it does`,
             ...sections,
-            `## Optional\n\n- [Relentity overview](${siteUrl}): the philosophy, three tasks in Relentity, Laravel and Symfony side by side, what Relentity deliberately doesn’t do, and a FAQ, as HTML\n- [DB recipes](https://db.f4php.org/llms.txt): the f4php/db query builder that Relentity is built on, with its placeholders and subqueries\n- [f4php recipes](https://f4php.org/llms.txt): recipes for the F4 framework, f4php/db and Relentity within an F4 app`,
+            `## Optional\n\n- [Relentity overview](${siteUrl}): the philosophy, what Relentity deliberately doesn’t do, the API reference and a FAQ, as HTML\n- [Relentity compared with Laravel and Symfony](${siteUrl}compare/): four tasks with related data in Relentity, Eloquent and Doctrine ORM side by side, as HTML\n- [DB recipes](https://db.f4php.org/llms.txt): the f4php/db query builder that Relentity is built on, with its placeholders and subqueries\n- [f4php recipes](https://f4php.org/llms.txt): recipes for the F4 framework, f4php/db and Relentity within an F4 app`,
           ].join('\n\n') + '\n',
         });
       },

@@ -209,12 +209,7 @@ pre code { font: .88rem/1.64 var(--mono); }
 .faq-list article:last-child { border-bottom: 0; }
 .faq-list h3 { font-size: 1.05rem; line-height: 1.4; }
 .faq-list p { margin-top: .4rem; font-size: .96rem; line-height: 1.6; }
-.examples { border-top: 1px solid var(--border); padding-block: 3.6rem 2rem; }
-.examples-head { max-width: 75ch; padding-bottom: .4rem; }
-.examples-head h2 { margin: .65rem 0 .55rem; font-size: clamp(3rem, 5vw, 4.15rem); letter-spacing: -.025em; }
-.examples-head p { color: var(--muted); }
-.examples-head .examples-note { margin-top: .9rem; padding: .7rem 1rem; border-left: 3px solid var(--accent); background: var(--surface); color: var(--ink); }
-.examples .compare-section:last-of-type { border-bottom: 0; }
+.examples-note { margin-top: .9rem; padding: .7rem 1rem; border-left: 3px solid var(--accent); background: var(--surface); color: var(--ink); }
 .not-found { padding-block: 4rem 6rem; }
 .not-found p { max-width: 40rem; }
 .recipe-page { display: grid; grid-template-columns: 14rem minmax(0, 47rem); gap: 3.15rem; padding-block: 3.4rem 5rem; }
@@ -346,7 +341,6 @@ pre code { font: .88rem/1.64 var(--mono); }
   .pipeline li > :is(span, code) { grid-column: 2; }
   .boundary-list li { grid-template-columns: 2rem minmax(0, 1fr); }
   .boundary-list span { grid-column: 2; }
-  .examples { padding-block: 2.25rem 1rem; }
   .editor-tab { padding-inline: .45rem; font-size: .78rem; }
   .editor-caption { flex-wrap: wrap; gap: .2rem .75rem; }
   .editor pre { padding-inline: .65rem; }
