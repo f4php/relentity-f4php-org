@@ -33,13 +33,13 @@ html(lang="en")
         nav.top-nav(aria-label="Main navigation")
           a(href=home aria-current=current === 'overview' && 'page') Overview
           a(href=`${root}#why`) Why
+          a(href=`${root}#recipes` class=current === 'recipes' && 'is-active') Recipes
+          a(href=`${root}#faq`) FAQ
+          a(href=`${root}#api`) API
           if current === 'compare'
             a(href="./" aria-current="page") Compare
           else
             a(href=`${root}compare/`) Compare
-          a(href=`${root}#recipes` class=current === 'recipes' && 'is-active') Recipes
-          a(href=`${root}#faq`) FAQ
-          a(href=`${root}#api`) API
         a.source-link(href="https://github.com/f4php/relentity") GitHub
     block main
     footer.site-footer
