@@ -1,0 +1,218 @@
+extends /templates/layouts/recipe.pug
+
+block vars
+  -
+    var sections = [
+      {"id": "basic", "level": "Basic", "title": "Leave a default relation out of one query"},
+      {"id": "advanced", "level": "Advanced", "title": "Combine with() and without() in a helper"},
+      {"id": "sophisticated", "level": "Sophisticated", "title": "Stop a relation to the same entity from recursing"},
+      {"id": "extreme", "level": "Extreme", "title": "Break a cycle between two entities"},
+    ]
+
+block prerequisites
+  | Use PostgreSQL and <code>composer require f4php/relentity</code>. The examples query the <code>project</code>, <code>manager</code>, <code>task</code> and <code>task_dependency</code> tables. <a href="../../examples/projects.sql" download>Example schema and data</a>.
+
+block content
+  +section("basic")
+    p <code>DEFAULT_RELATIONS</code> lists the relations that every <code>fetch()</code> includes. <code>without()</code> names the ones a query doesn't need, and their keys disappear from every row.
+    +code("Projects.php · PHP")
+      :esc
+        use F4\Relentity\AbstractRelentity;
+        use F4\Relentity\Relation\{Many, One, RelationInterface};
+
+        class Projects extends AbstractRelentity
+        {
+            public const string TABLE_NAME = 'project';
+            public const string PRIMARY_KEY = 'projectUUID';
+            public const array DEFAULT_ORDER = ['code' => 'asc'];
+            public const array DEFAULT_RELATIONS = ['manager', 'tasks'];
+            public const array RELATIONS = [
+                // project.managerUUID = manager.managerUUID
+                'manager' => static function (): RelationInterface {
+                    return One::of(Managers::fetch(['name']));
+                },
+                // project.projectUUID = task.projectUUID
+                'tasks' => static function (): RelationInterface {
+                    return Many::of(Tasks::fetch(['title']));
+                },
+            ];
+        }
+    +code("Leave them out per query · PHP")
+      :esc
+        Projects::fetch(['code'])->asTable();
+        // [['code' => 'ALPHA', 'manager' => ['name' => 'Ada'],
+        //   'tasks' => [['title' => 'Open'], ['title' => 'Private'], ['title' => 'Review']]],
+        //  ['code' => 'BETA', 'manager' => null, 'tasks' => null],
+        //  ['code' => 'GAMMA', 'manager' => null, 'tasks' => [['title' => 'Hidden project']]]]
+
+        Projects::fetch(['code'])->without('tasks')->asTable();
+        // [['code' => 'ALPHA', 'manager' => ['name' => 'Ada']],
+        //  ['code' => 'BETA', 'manager' => null],
+        //  ['code' => 'GAMMA', 'manager' => null]]
+
+        Projects::fetch(['code'])->without('manager', 'tasks')->asTable();
+        // [['code' => 'ALPHA'], ['code' => 'BETA'], ['code' => 'GAMMA']]
+    ul
+      li With every relation left out, the statement is plain: <code>SELECT "code" FROM "project" ORDER BY "code" ASC LIMIT 100</code>. Each relation left out is one <code>LEFT JOIN LATERAL</code> fewer.
+      li Like <code>with()</code>, <code>without()</code> throws an <code>InvalidArgumentException</code> for an unknown alias, such as <code>without('taks')</code>. A declared relation that the query doesn't include is left out without an error.
+      li Aggregates such as <code>Projects::count()</code> never include relations, so they don't need <code>without()</code>, and they throw an <code>InvalidArgumentException</code> if it's called.
+  +section("advanced")
+    p <code>with()</code> and <code>without()</code> change the same set of relations, one call after another, so the last call for an alias wins. A helper that calls both gives a query shape a name, such as a summary that counts tasks instead of listing them.
+    +code("Projects.php · a helper")
+      :esc
+        use F4\Relentity\Relation\{RelationInterface, Value};
+
+        class Projects extends AbstractRelentity
+        {
+            // ... TABLE_NAME, PRIMARY_KEY, DEFAULT_ORDER and DEFAULT_RELATIONS as above
+            public const array RELATIONS = [
+                // ... manager and tasks as above
+                'taskCount' => static function (): RelationInterface {
+                    return Value::of(Tasks::count());
+                },
+            ];
+
+            public function summarized(): static
+            {
+                return $this->without('tasks')->with('taskCount');
+            }
+        }
+    +code("The call order decides · PHP")
+      :esc
+        Projects::fetch(['code'])->summarized()->asTable();
+        // [['code' => 'ALPHA', 'manager' => ['name' => 'Ada'], 'taskCount' => 3],
+        //  ['code' => 'BETA', 'manager' => null, 'taskCount' => 0],
+        //  ['code' => 'GAMMA', 'manager' => null, 'taskCount' => 1]]
+
+        // with() before the helper: summarized() leaves tasks out again
+        Projects::fetch(['code'])->with('tasks')->summarized()->asTable();
+        // [['code' => 'ALPHA', 'manager' => ['name' => 'Ada'], 'taskCount' => 3], ...]
+
+        // with() after the helper: tasks are back
+        Projects::fetch(['code'])->summarized()->with('tasks')->asTable();
+        // [['code' => 'ALPHA', 'manager' => ['name' => 'Ada'], 'taskCount' => 3,
+        //   'tasks' => [['title' => 'Open'], ['title' => 'Private'], ['title' => 'Review']]], ...]
+
+        // keep only the manager
+        Projects::fetch(['code'])->without('manager', 'tasks')->with('manager')->asTable();
+        // [['code' => 'ALPHA', 'manager' => ['name' => 'Ada']],
+        //  ['code' => 'BETA', 'manager' => null],
+        //  ['code' => 'GAMMA', 'manager' => null]]
+    ul
+      li A helper that calls <code>without()</code> undoes any <code>with()</code> of the same alias before it. Call the helper first, then adjust the query.
+      li <code>without()</code> also removes a relation that <code>with()</code> defined for one query with an <code>'alias' => callable</code> pair.
+      li To replace a default relation rather than drop it, pass the same alias to <code>with()</code> with a callable, as in <a href="../with-relations/#advanced">Include related rows on demand with with()</a>.
+  +section("sophisticated")
+    p A task can be blocked by another task, so the <code>blocker</code> relation of <code>Tasks</code> targets <code>Tasks</code> itself. A target started with <code>fetch()</code> gets the default relations of its entity, so if <code>blocker</code> is a default, its target includes <code>blocker</code> again, and so on without end. <code>without('blocker')</code> on the target stops it after one level.
+    +code("Tasks.php · a default relation to the same entity")
+      :esc
+        use F4\Relentity\AbstractRelentity;
+        use F4\Relentity\Relation\{One, RelationInterface};
+
+        class Tasks extends AbstractRelentity
+        {
+            public const string TABLE_NAME = 'task';
+            public const string PRIMARY_KEY = 'taskUUID';
+            public const array DEFAULT_ORDER = ['createdAt' => 'asc'];
+            public const array DEFAULT_RELATIONS = ['blocker'];
+            public const array RELATIONS = [
+                // task.taskUUID = task_dependency.taskUUID
+                //   AND task_dependency.blockedByUUID = blocker.taskUUID
+                'blocker' => static function (): RelationInterface {
+                    return One::of(Tasks::fetch(['title', 'completed'])->without('blocker'))->via(
+                        'task_dependency',
+                        ['taskUUID' => 'taskUUID'],          // source => link table
+                        ['blockedByUUID' => 'taskUUID'],     // link table => target
+                    );
+                },
+            ];
+        }
+    +code("One level of blockers · PHP")
+      :esc
+        Tasks::fetch(['title'])->asTable();
+        // [['title' => 'Open', 'blocker' => ['title' => 'Private', 'completed' => true]],
+        //  ['title' => 'Hidden project', 'blocker' => null],
+        //  ['title' => 'Private', 'blocker' => null],
+        //  ['title' => 'Review', 'blocker' => ['title' => 'Open', 'completed' => false]]]
+    ul
+      li Without <code>without('blocker')</code>, building the statement never ends, and PHP stops with a fatal error when it runs out of memory. No <code>try</code> catches it, so check every relation that leads back to its own entity.
+      li A target given as a class, such as <code>One::of(Tasks::class)</code>, gets no default relations at all. Start the target with <code>fetch()</code> and call <code>without()</code> when it needs its own columns, filters or other default relations.
+    p A query that needs a second level replaces <code>blocker</code> with a target that keeps its default. That target includes the declared <code>blocker</code>, which stops at the next level:
+    +code("Two levels of blockers · PHP")
+      :esc
+        Tasks::fetch(['title'])
+            ->with([
+                'blocker' => fn () => One::of(Tasks::fetch(['title', 'completed']))->via(
+                    'task_dependency',
+                    ['taskUUID' => 'taskUUID'],
+                    ['blockedByUUID' => 'taskUUID'],
+                ),
+            ])
+            ->asTable();
+        // [['title' => 'Open', 'blocker' => [
+        //     'title' => 'Private', 'blocker' => null, 'completed' => true]],
+        //  ['title' => 'Hidden project', 'blocker' => null],
+        //  ['title' => 'Private', 'blocker' => null],
+        //  ['title' => 'Review', 'blocker' => [
+        //     'title' => 'Open', 'blocker' => ['title' => 'Private', 'completed' => true],
+        //     'completed' => false]]]
+    p Related rows come back as JSON, so their keys are ordered by PostgreSQL, shorter keys first, not as the columns were selected.
+  +section("extreme")
+    p Two entities can include each other by default: a project its manager, and a manager their projects. Each target is started with <code>fetch()</code>, so each brings the other's default back. Each relation leaves out the reverse relation on its target, and keeps the target's other defaults.
+    +code("Projects.php and Managers.php · defaults in both directions")
+      :esc
+        use F4\Relentity\AbstractRelentity;
+        use F4\Relentity\Relation\{Many, One, RelationInterface, Value};
+
+        class Projects extends AbstractRelentity
+        {
+            public const string TABLE_NAME = 'project';
+            public const string PRIMARY_KEY = 'projectUUID';
+            public const array DEFAULT_ORDER = ['code' => 'asc'];
+            public const array DEFAULT_RELATIONS = ['manager', 'taskCount'];
+            public const array RELATIONS = [
+                // the manager, without their projects
+                'manager' => static function (): RelationInterface {
+                    return One::of(Managers::fetch(['name'])->without('projects'));
+                },
+                'taskCount' => static function (): RelationInterface {
+                    return Value::of(Tasks::count());
+                },
+            ];
+        }
+
+        class Managers extends AbstractRelentity
+        {
+            public const string TABLE_NAME = 'manager';
+            public const string PRIMARY_KEY = 'managerUUID';
+            public const array DEFAULT_ORDER = ['name' => 'asc'];
+            public const array DEFAULT_RELATIONS = ['projects'];
+            public const array RELATIONS = [
+                // manager.managerUUID = project.managerUUID; the projects, without their manager
+                'projects' => static function (): RelationInterface {
+                    return Many::of(Projects::fetch(['code'])->without('manager'));
+                },
+            ];
+        }
+    +code("Each side, one level deep · PHP")
+      :esc
+        Projects::fetch(['code'])->asTable();
+        // [['code' => 'ALPHA', 'manager' => ['name' => 'Ada'], 'taskCount' => 3],
+        //  ['code' => 'BETA', 'manager' => null, 'taskCount' => 0],
+        //  ['code' => 'GAMMA', 'manager' => null, 'taskCount' => 1]]
+
+        Managers::fetch(['name'])->asTable();
+        // [['name' => 'Ada', 'projects' => [['code' => 'ALPHA', 'taskCount' => 3]]],
+        //  ['name' => 'Grace', 'projects' => null]]
+    ul
+      li The projects of a manager keep <code>taskCount</code>, a default of <code>Projects</code> that leads nowhere, and lose only <code>manager</code>, which would lead back to the manager.
+      li Cutting one side is enough to end the recursion. Without the cut in <code>Managers</code>, each of Ada's projects would include Ada again: <code>['code' => 'ALPHA', 'manager' => ['name' => 'Ada'], 'taskCount' => 3]</code>. Cutting both sides keeps each result one level deep.
+      li A new default relation on either entity can close a new cycle. Fetch each entity once in a test, and a cycle shows up as a fatal error there rather than in production.
+
+block references
+  li
+    a(href="https://github.com/f4php/relentity#choosing-relations-per-query") Choosing relations per query
+  li
+    a(href="https://github.com/f4php/relentity#relations-of-related-rows") Relations of related rows
+  li
+    a(href="https://github.com/f4php/relentity#reference") Reference

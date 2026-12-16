@@ -14,6 +14,13 @@
     "keywords": "with without on demand eager load include join relation alias DEFAULT_RELATIONS RELATIONS callable closure arrow function first-class callable customize target helper per query One::of Many::of source statement parent property private(set) visibility"
   },
   {
+    "slug": "without-relations",
+    "title": "Leave relations out with without()",
+    "topic": "Relations",
+    "description": "Leave a default relation out of one query, combine with() and without() in a helper, stop a relation to the same entity from recursing, then break a cycle between two entities.",
+    "keywords": "without exclude remove leave out drop DEFAULT_RELATIONS default relation per query helper call order recursion self-referencing cycle infinite loop memory exhausted target fetch() One::of Many::of via"
+  },
+  {
     "slug": "tail-methods",
     "title": "End a statement with the right tail method",
     "topic": "Statements",
