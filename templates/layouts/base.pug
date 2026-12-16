@@ -13,6 +13,36 @@ html(lang="en")
     meta(name="description" content=description)
     if canonical
       link(rel="canonical" href=canonical)
+      //- Link previews in chats and social sites, and structured data for search engines.
+      - var image = `${siteUrl}assets/og-image.png`
+      meta(property="og:type" content=recipe ? 'article' : 'website')
+      meta(property="og:site_name" content=siteName)
+      meta(property="og:title" content=title)
+      meta(property="og:description" content=description)
+      meta(property="og:url" content=canonical)
+      meta(property="og:locale" content="en_US")
+      meta(property="og:image" content=image)
+      meta(property="og:image:type" content="image/png")
+      meta(property="og:image:width" content="1200")
+      meta(property="og:image:height" content="630")
+      meta(property="og:image:alt" content=`${siteName} logo`)
+      if modified
+        meta(property=recipe ? 'article:modified_time' : 'og:updated_time' content=modified)
+      meta(name="twitter:card" content="summary_large_image")
+      -
+        var website = { '@type': 'WebSite', '@id': `${siteUrl}#website`, url: siteUrl, name: siteName, inLanguage: 'en' }
+        var graph = [website]
+        if (canonical === siteUrl) website.description = description
+        else if (recipe) graph.push(
+          { '@type': 'TechArticle', '@id': `${canonical}#article`, url: canonical, headline: recipe.title, description, image, inLanguage: 'en',
+            isPartOf: { '@id': `${siteUrl}#website` }, ...(modified && { dateModified: modified }) },
+          { '@type': 'BreadcrumbList', itemListElement: [
+            { '@type': 'ListItem', position: 1, name: siteName, item: siteUrl },
+            { '@type': 'ListItem', position: 2, name: 'Recipes', item: `${siteUrl}#recipes` },
+            { '@type': 'ListItem', position: 3, name: recipe.title, item: canonical },
+          ] })
+        else graph.push({ '@type': 'WebPage', '@id': canonical, url: canonical, name: title, description, isPartOf: { '@id': `${siteUrl}#website` } })
+      script(type="application/ld+json")!= JSON.stringify({ '@context': 'https://schema.org', '@graph': graph }).replace(/</g, '\\u003c')
     else
       meta(name="robots" content="noindex")
     if recipe

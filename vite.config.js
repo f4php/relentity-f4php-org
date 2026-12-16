@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +9,7 @@ import { defineConfig } from 'vite';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 const siteUrl = 'https://relentity.f4php.org/';
+const siteName = 'Relentity';
 const recipesFile = resolve(root, 'templates/recipes.json');
 
 // Each page is an index.pug; the build serves it as index.html at the same path.
@@ -31,10 +33,18 @@ const staticFiles = [
   'favicon.ico',
   'robots.txt',
   '_headers',
+  'assets/og-image.png',
 ];
 
 // The public URL of a page: its folder, with the trailing slash Cloudflare redirects to.
 const pageUrl = page => siteUrl + dirname(page).replace(/^\.$/, '').replace(/(.)$/, '$1/');
+
+// The date of the last commit that changed a page's source, for the sitemap and structured data.
+// A shallow clone would give every page the date of its one commit, so dates are left out there.
+const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+let hasHistory = false;
+try { hasHistory = git('rev-parse', '--is-shallow-repository') === 'false'; } catch {}
+const lastModified = page => (hasHistory && git('log', '-1', '--format=%cI', '--', page)) || null;
 
 // The :esc filter: code samples are written unescaped in Pug. Pug keeps a block's trailing blank lines; drop them.
 const escapeHtml = text => text.replace(/\n+$/, '')
@@ -48,9 +58,10 @@ const plainText = html => html.replace(/<[^>]+>/g, '')
 function pageLocals(pugFile) {
   const recipes = JSON.parse(readFileSync(recipesFile, 'utf8'));
   const page = relative(root, pugFile);
-  if (page === '404.pug') return { root: '/', recipes, recipe: null, canonical: null };
+  const site = { siteUrl, siteName };
+  if (page === '404.pug') return { ...site, root: '/', recipes, recipe: null, canonical: null, modified: null };
   const pageDir = dirname(page);
-  const locals = { root: pageDir === '.' ? '' : `${relative(pageDir, '.')}/`, recipes, recipe: null, canonical: pageUrl(page) };
+  const locals = { ...site, root: pageDir === '.' ? '' : `${relative(pageDir, '.')}/`, recipes, recipe: null, canonical: pageUrl(page), modified: lastModified(page) };
   const match = pageDir.match(/^recipes\/([\w-]+)$/);
   if (match) {
     const index = recipes.findIndex(recipe => recipe.slug === match[1]);
@@ -95,8 +106,11 @@ export default defineConfig({
       // Lists every page except the 404 page; robots.txt points crawlers here.
       name: 'sitemap',
       generateBundle() {
-        const urls = pugPages.filter(page => page !== '404.pug').map(pageUrl).sort();
-        const entries = urls.map(url => `  <url><loc>${url}</loc></url>`).join('\n');
+        const entries = pugPages.filter(page => page !== '404.pug')
+          .map(page => ({ url: pageUrl(page), modified: lastModified(page) }))
+          .sort((a, b) => a.url.localeCompare(b.url))
+          .map(({ url, modified }) => `  <url><loc>${url}</loc>${modified ? `<lastmod>${modified}</lastmod>` : ''}</url>`)
+          .join('\n');
         this.emitFile({
           type: 'asset',
           fileName: 'sitemap.xml',
